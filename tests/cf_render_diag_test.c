@@ -8,10 +8,13 @@ static uint32_t word(unsigned i) { return crb_r32(CRB_OUT+7u+i*5u); }
 int main(int argc,char **argv)
 {
     if(argc!=2)return 2;
-    web_boot();web_step(4500);web_keys(1u<<7);web_step(600);
+    web_boot();web_step(4500);
+    /* dendelion's HOME stands still between chords (no plant to grow): different keys change the picture */
+    for(unsigned i=0;i<14;i++){web_keys(1u<<(i&1u?7:9));web_step(120);}
+    web_keys(1u<<7);web_step(600);
 #if CF_EVENT_DIAG
     CHECK(cu.scr==SCR_HOME&&cf_render.v[CFR_FRAMES]>10,"real HOME render path observed");
-    CHECK(cf_render.v[CFR_UPDATES]>10,"changed-flora LCD submissions observed");
+    CHECK(cf_render.v[CFR_UPDATES]>10,"changed-picture LCD submissions observed");
     uint8_t settings[sizeof cs],profile[sizeof cf_render],trace[sizeof cf_diag];
     memcpy(settings,&cs,sizeof cs);memcpy(profile,&cf_render,sizeof cf_render);memcpy(trace,&cf_diag,sizeof cf_diag);
     uint32_t writes=emu_flash_writes;host_pressed=1u<<EMU_B_ENV;host_notes=1u<<8;host_enc[0]=2;
