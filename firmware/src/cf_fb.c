@@ -12,23 +12,31 @@
  * look is pixel art. Included after gfx.c (its canvas), lcd.c and flora.
  */
 #include "cf_fonts.h"
+#include "p3_fonts.h"
 
 #define FB_W 240
 #define FB_H 240
 #define FB_TS 16
 #define FB_TX (FB_W / FB_TS)
 #define FB_TY (FB_H / FB_TS)
-#define FB_PAL 64
+#define FB_PAL 256                                /* 0..63 the colours, the rest blends of two of them (fb_mix) */
+#define FB_BASE 64
 
 _Static_assert(sizeof(cv_px) >= FB_W * FB_H, "cf_fb: the framebuffer lives in gfx.c's canvas (CV_ROWS 120)");
 #define fb ((uint8_t *)cv_px)
 
-static uint16_t fb_lut[FB_PAL];                  /* index -> RGB565, byte-swapped as the panel takes it */
+static uint16_t fb_lut[FB_PAL] __attribute__((section(".pool")));                  /* index -> RGB565, byte-swapped as the panel takes it */
 static uint32_t fb_hash[FB_TX * FB_TY];
 #define FB_RUN 8                                  /* tiles a blit sends at most: a full row goes as 8 + 7 (0.7.2-rc41:
                                                    * half the buffers, 7 KB of the pool for Bluetooth's) */
 static uint16_t fb_dma[2][FB_RUN * FB_TS * FB_TS] __attribute__((section(".pool")));
 static uint8_t fb_full = 1;                       /* resend every tile at the next present */
+/* the blends: the smooth type's edges, two steps between an ink and what is under it. Each pair gets a palette entry the
+ * first time it is drawn and keeps it; when the entries run out the table starts again with the next frame */
+static uint32_t fb_rgb[FB_PAL] __attribute__((section(".pool")));
+static uint32_t fb_mkey[FB_PAL] __attribute__((section(".pool")));
+static uint16_t fb_nmix = FB_BASE;
+static uint8_t fb_mix_full;
 static uint32_t fb_tiles_sent;                    /* diagnostics: tiles sent since power-on */
 static int16_t fb_cx0, fb_cy0, fb_cx1 = FB_W, fb_cy1 = FB_H;   /* the clip rectangle */
 
@@ -37,18 +45,58 @@ static int16_t fb_cx0, fb_cy0, fb_cx1 = FB_W, fb_cy1 = FB_H;   /* the clip recta
 #define CF_PUMP() ((void)0)                       /* the keys read between tile rows (cf_ui.c) */
 #endif
 
-static void fb_palette(const uint32_t *rgb, uint32_t n)
+static uint16_t fb_565(uint32_t c)
+{
+    uint32_t v = ((c >> 8) & 0xF800u) | ((c >> 5) & 0x07E0u) | ((c >> 3) & 0x001Fu);
+    return (uint16_t)(((v >> 8) & 0xFFu) | ((v & 0xFFu) << 8));
+}
+static void fb_mix_reset(void)
 {
     uint32_t i;
-    for (i = 0; i < n && i < FB_PAL; i++) {
-        uint32_t c = rgb[i];
-        uint32_t v = ((c >> 8) & 0xF800u) | ((c >> 5) & 0x07E0u) | ((c >> 3) & 0x001Fu);
-        uint16_t s = (uint16_t)(((v >> 8) & 0xFFu) | ((v & 0xFFu) << 8));
-        if (fb_lut[i] != s) {
-            fb_lut[i] = s;
-            fb_full = 1;
-        }
+    for (i = FB_BASE; i < FB_PAL; i++)
+        fb_mkey[i] = 0;
+    fb_nmix = FB_BASE;
+    fb_mix_full = 0;
+    fb_full = 1;                                  /* (the same index may be another colour now) */
+}
+static void fb_palette(const uint32_t *rgb, uint32_t n)
+{
+    uint32_t i, ch = 0;
+    for (i = 0; i < n && i < FB_BASE; i++) {
+        ch |= fb_rgb[i] ^ rgb[i];
+        fb_rgb[i] = rgb[i];
+        fb_lut[i] = fb_565(rgb[i]);
     }
+    if (ch || fb_nmix < FB_BASE)
+        fb_mix_reset();
+}
+/* the palette entry of ink c over colour b at level lv (1: a third, 2: two thirds) */
+static uint8_t fb_mix(uint8_t b, uint8_t c, uint32_t lv)
+{
+    uint32_t key = 0x40000u | lv << 16 | (uint32_t)b << 8 | c, k = FB_BASE + (key * 2654435761u >> 24) % (FB_PAL - FB_BASE), i;
+    if (b == c)
+        return c;
+    for (i = 0; i < FB_PAL - FB_BASE; i++) {
+        if (fb_mkey[k] == key)
+            return (uint8_t)k;
+        if (!fb_mkey[k])
+            break;
+        k = k + 1u < FB_PAL ? k + 1u : FB_BASE;
+    }
+    if (fb_nmix >= FB_PAL - 8u) {                 /* (a few entries stay free, so a search ends soon) */
+        fb_mix_full = 1;
+        return lv > 1u ? c : b;
+    }
+    fb_nmix++;
+    fb_mkey[k] = key;
+    {
+        uint32_t x = fb_rgb[b], y = fb_rgb[c], o = 0, s;
+        for (s = 0; s < 24u; s += 8u)
+            o |= (((x >> s) & 255u) * (3u - lv) + ((y >> s) & 255u) * lv) / 3u << s;
+        fb_rgb[k] = o;
+        fb_lut[k] = fb_565(o);
+    }
+    return (uint8_t)k;
 }
 
 static void fb_clip(int x0, int y0, int x1, int y1)
@@ -156,28 +204,77 @@ static void fb_veil(int x, int y, int w, int h, uint8_t c)
 }
 
 /* ------------------------------------------------------------------ text --- */
+/* CoralFlower's two pixel faces are asked for as before; the UI face is drawn with dendelion's smooth ones: JetBrains
+ * Mono at 1x (the same 7 px pitch, the same cell), Inter Tight at 2x, its big cut at 3x and 4x. The micro face stays */
+static const p3_glyph_t *p3_glyph(const p3_font_t *f, uint8_t ch)
+{
+    return ch >= f->first && ch <= f->last && f->g[ch - f->first].adv ? &f->g[ch - f->first] : 0;
+}
+static const p3_font_t *p3_face(uint8_t ch, int s)
+{
+    return s >= 3 && p3_glyph(&P3_BIG, ch) ? &P3_BIG : s >= 2 ? &P3_TITLE : &P3_TEXT;
+}
+static int p3_draw(const p3_font_t *f, uint8_t ch, int x, int yb, uint8_t c)   /* yb: the baseline */
+{
+    const p3_glyph_t *g = p3_glyph(f, ch);
+    const uint8_t *b;
+    int i, j, rb;
+    if (!g)
+        return 0;
+    b = f->bits + g->off;
+    rb = (g->w + 3) >> 2;
+    x += g->x;
+    yb += g->y;
+    for (j = 0; j < g->h; j++, b += rb) {
+        uint8_t *p;
+        if (yb + j < fb_cy0 || yb + j >= fb_cy1)
+            continue;
+        p = fb + (yb + j) * FB_W + x;
+        for (i = 0; i < g->w; i++) {
+            uint32_t v = (b[i >> 2] >> (6 - 2 * (i & 3))) & 3u;
+            if (!v || x + i < fb_cx0 || x + i >= fb_cx1)
+                continue;
+            p[i] = v == 3u ? c : fb_mix(p[i], c, v);
+        }
+    }
+    return g->adv;
+}
+static int fb_adv(const cf_font_t *f, uint8_t ch, int s)
+{
+    int a;
+    if (f == &CF_FONT_UI) {
+        const p3_glyph_t *g = p3_glyph(p3_face(ch, s), ch);
+        return ch == ' ' && s >= 3 ? 12 : g ? g->adv : 0;
+    }
+    a = f->g[ch].adv;
+    if (!a && ch >= 'a' && ch <= 'z')             /* the micro face has few lower-case letters */
+        a = f->g[ch - 32].adv;
+    return a * s;
+}
 static int fb_glyph(const cf_font_t *f, uint8_t ch, int x, int y, uint8_t c, int s)
 {
-    const cf_glyph_t *g = &f->g[ch];
+    const cf_glyph_t *g;
     const uint8_t *b;
-    int r, i, adv = g->adv;
-    if (!adv) {
-        if (ch >= 'a' && ch <= 'z' && f->g[ch - 32].adv)   /* the micro face has few lower-case letters */
-            return fb_glyph(f, (uint8_t)(ch - 32), x, y, c, s);
-        return 0;
+    int r, i;
+    if (f == &CF_FONT_UI) {
+        const p3_font_t *p = p3_face(ch, s);
+        if (ch == ' ')
+            return fb_adv(f, ch, s);
+        return p3_draw(p, ch, x, y + 11 * s, c);
     }
+    g = &f->g[ch];
+    if (!g->adv && ch >= 'a' && ch <= 'z')
+        g = &f->g[ch - 32];
+    if (!g->adv)
+        return 0;
     b = f->bits + g->off;
     for (r = 0; r < f->h; r++) {
         uint8_t row = b[r];
         for (i = 0; row; i++, row = (uint8_t)(row << 1))
-            if (row & 0x80u) {
-                if (s == 1)
-                    fb_pset(x + i, y + r, c);
-                else
-                    fb_rect(x + i * s, y + r * s, s, s, c);
-            }
+            if (row & 0x80u)
+                fb_rect(x + i * s, y + r * s, s, s, c);
     }
-    return adv * s;
+    return g->adv * s;
 }
 /* text at (x, y = the top of the font's cell); '#' and 'b' after a note letter can be drawn as sharp and flat signs
  * by passing them as 0x80 / 0x81. Returns the width */
@@ -191,13 +288,8 @@ static int fb_text(const cf_font_t *f, int x, int y, const char *s, uint8_t c, i
 static int fb_text_w(const cf_font_t *f, const char *s, int scale)
 {
     int w = 0;
-    for (; *s; s++) {
-        uint8_t ch = (uint8_t)*s;
-        int a = f->g[ch].adv;
-        if (!a && ch >= 'a' && ch <= 'z')
-            a = f->g[ch - 32].adv;
-        w += a * scale;
-    }
+    for (; *s; s++)
+        w += fb_adv(f, (uint8_t)*s, scale);
     return w;
 }
 static int fb_text_c(const cf_font_t *f, int cx, int y, const char *s, uint8_t c, int scale)
@@ -208,14 +300,10 @@ static int fb_text_r(const cf_font_t *f, int xr, int y, const char *s, uint8_t c
 {
     return fb_text(f, xr - fb_text_w(f, s, scale), y, s, c, scale);
 }
-/* text with a one-pixel halo (readable over the plant) */
+/* (CoralFlower's halo kept its text readable over the plant; here the ground is black) */
 static int fb_text_halo(const cf_font_t *f, int x, int y, const char *s, uint8_t c, uint8_t halo, int scale)
 {
-    int dx, dy;
-    for (dy = -1; dy <= 1; dy++)
-        for (dx = -1; dx <= 1; dx++)
-            if (dx || dy)
-                fb_text(f, x + dx, y + dy, s, halo, scale);
+    (void)halo;
     return fb_text(f, x, y, s, c, scale);
 }
 
@@ -233,28 +321,6 @@ static void fb_signs(const char *in, char *b, uint32_t n)
         b[k++] = ch;
     }
     b[k] = 0;
-}
-
-/* ------------------------------------------------------------ the plant --- */
-/* the flora canvas (w x h indices) at 2x into the framebuffer at (x, y) */
-static void fb_blit2x(int x, int y, const uint8_t *src, int w, int h)
-{
-    int i, j;
-    for (j = 0; j < h; j++) {
-        int yy = y + 2 * j;
-        const uint8_t *s = src + j * w;
-        uint8_t *d0, *d1;
-        if (yy < fb_cy0 || yy + 1 >= fb_cy1)
-            continue;
-        d0 = fb + yy * FB_W;
-        d1 = d0 + FB_W;
-        for (i = 0; i < w; i++) {
-            int xx = x + 2 * i;
-            if (xx >= fb_cx0 && xx + 1 < fb_cx1) {
-                d0[xx] = d0[xx + 1] = d1[xx] = d1[xx + 1] = s[i];
-            }
-        }
-    }
 }
 
 /* ------------------------------------------------------------- present --- */
@@ -318,7 +384,7 @@ static void cf_present(void)
             for (r = 0; r < FB_TS; r++) {
                 const uint8_t *s = fb + (ty * FB_TS + r) * FB_W + x0;
                 for (i = 0; i < w; i++)
-                    *d++ = fb_lut[s[i] & (FB_PAL - 1)];
+                    *d++ = fb_lut[s[i]];
             }
             lcd_blit((uint32_t)x0, (uint32_t)(ty * FB_TS), (uint32_t)w, FB_TS, fb_dma[which ^ 1]);
 #if CF_EVENT_DIAG
@@ -330,5 +396,7 @@ static void cf_present(void)
             CF_PUMP();
     }
     fb_full = 0;
+    if (fb_mix_full)
+        fb_mix_reset();
     CFR_FRAME_END();
 }

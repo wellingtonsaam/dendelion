@@ -61,7 +61,7 @@ static sq_ink_t sq_lane_ink(uint32_t l)
  * the beats), and what is written there grows out of it on a stem */
 #define SQG_X0 12                                /* the cells: x SQG_X0 .. SQG_X1, the bars' rows SQG_RH apart */
 #define SQG_X1 228
-#define SQG_Y0 (Y_VIEW + 19)
+#define SQG_Y0 (Y_VIEW + 18)
 #define SQG_RH 15
 #define SQG_GND 13                               /* the ground: this far under a row's top */
 
@@ -70,38 +70,22 @@ static sq_ink_t sq_lane_ink(uint32_t l)
  * than the one picked) */
 static void sq_flower(int cx, int y, int w, int what, sq_ink_t k, int low)
 {
-    int gy = y + SQG_GND, big = w >= 11 && !low, top = low ? y + 6 : big ? y + 1 : y + 3, n = big ? 7 : 5, sy;
-    const char *const *spr = what == 3 ? (big ? SQ_STAR7 : SQ_STAR5) : what == 2 ? (big ? SQ_DAISY7 : SQ_DAISY5) :
-                             what ? (big ? SQ_TULIP7 : SQ_TULIP5) :
-                             (big ? SQ_BLOOM7 : SQ_BLOOM5);
-    sy = top + n - (what == 1 ? 2 : 0);          /* (the tulip's own stem is in its sprite) */
-    if (gy > sy)
-        fb_rect(cx, sy, 1, gy - sy, sq_shade(FL_R_LIME, 1));
-    if (!low && gy - sy >= 3) {                  /* a leaf on the stem */
-        fb_pset(cx + 1, gy - 2, sq_shade(FL_R_LIME, 1));
-        fb_pset(cx + 2, gy - 3, sq_shade(FL_R_LIME, 0));
-    }
+    int bw = w >= 14 ? 12 : w > 4 ? w - 2 : 3;   /* (dendelion: a block, its colour the flower's, in its step's slot) */
+    (void)what;
     if (low)
-        sq_sprite(cx - 1, top + 1, SQ_LOW3, 3, 3, k);
+        fb_rect(cx - 3, y + 9, bw, 3, sq_shade(k.ramp, 2));
     else
-        sq_sprite(cx - n / 2, top, spr, n, n, k);
+        fb_rbox(cx - 3, y + 2, bw, 10, 1, sq_shade(k.ramp, 1));
 }
 
-/* a step that lasts: a runner along the ground from its flower to its last step, a sprout on every step on the way,
- * a bud of the flower's colour on the last */
+/* a step that lasts: its colour's dark bar from its block to its end */
 static void sq_runner(int x0, int x1, int gy, const int *cx, int n, sq_ink_t k, int ends)
 {
-    int i;
-    fb_hline(x0, gy - 1, x1 - x0 + 1, sq_shade(FL_R_LIME, 1));
-    for (i = 0; i < n; i++) {
-        fb_pset(cx[i], gy - 2, sq_shade(FL_R_LIME, 1));
-        fb_pset(cx[i] - 1, gy - 3, sq_shade(FL_R_LIME, 0));
-        fb_pset(cx[i] + 1, gy - 3, sq_shade(FL_R_LIME, 0));
-    }
-    if (!ends)                                   /* (it runs on into the next bar's row) */
-        return;
-    fb_pset(x1, gy - 4, sq_shade(k.ramp, 1));
-    fb_pset(x1, gy - 5, sq_shade(k.ramp, 0));
+    (void)cx;
+    (void)n;
+    (void)ends;
+    if (x1 - 1 > x0 - 3)
+        fb_rect(x0 - 3, gy - SQG_GND + 4, x1 - x0 + 2, 6, sq_shade(k.ramp, 2));
 }
 
 /* what a step shows: as written, or (a pattern that follows the key) what its keys play under HOME's key now. The
@@ -140,45 +124,22 @@ static int sq_step_x(int i, int st) { return sq_cell_x(i, st) + 4; }
  * at every bar */
 static void sq_stalks(int start, int bars)
 {
-    int y0 = SQG_Y0 + start * SQG_RH, y1 = SQG_Y0 + (start + bars) * SQG_RH - 2, b, side;
-    uint8_t c0 = FL_C(FL_R_LIME, 1), c1 = FL_C(FL_R_LIME, 2), ch = FL_C(FL_R_LIME, 0);
-    for (side = 0; side < 2; side++) {
-        int x = side ? FB_W - 6 : 4, d = side ? -1 : 1, xi = side ? x - 1 : x + 2;
-        fb_rect(x, y0, 1, y1 - y0, c0);
-        fb_rect(x + 1, y0, 1, y1 - y0, c1);
-        fb_rect(x, y0 - 2, 2, 2, ch);            /* (a bud on the top) */
-        for (b = start; b < start + bars; b++) {
-            int y = SQG_Y0 + b * SQG_RH + 6;
-            fb_pset(xi, y, c0);
-            fb_pset(xi + d, y - 1, ch);
-            fb_pset(xi + 2 * d, y - 1, ch);
-        }
-    }
+    int y0 = SQG_Y0 + start * SQG_RH + 2, h = bars * SQG_RH - 5;
+    fb_rect(6, y0, 2, h, C_SEC(1));              /* (a green rule each side of the bars that play) */
+    fb_rect(232, y0, 2, h, C_SEC(1));
 }
 
-/* a row's ground and grass (a bar that plays), or its faint dots (one that does not) */
-static void sq_bed(int b, int st, int on, uint32_t busy)   /* busy: bit i, step i has something growing */
+/* a row's slots: a dark box a step, the beats' lighter; a bar that does not play: a dot a beat */
+static void sq_bed(int b, int st, int on, uint32_t busy)
 {
-    int y = SQG_Y0 + b * SQG_RH, gy = y + SQG_GND, i;
-    if (on)
-        fb_hline(SQG_X0 - 2, gy, SQG_X1 - SQG_X0 + 3, FL_C(FL_R_LIME, 3));
+    int y = SQG_Y0 + b * SQG_RH, i;
+    (void)busy;
     for (i = 0; i < st; i++) {
-        int cx = sq_step_x(i, st), beat = (i * cs.beats) % st == 0;
-        if ((busy >> i) & 1u)
-            continue;
-        if (!on) {
-            if (beat)
-                fb_pset(cx, gy - 1, FL_BG3);
-        } else {
-            fb_rect(cx, gy - (beat ? 3 : 1), 1, beat ? 3 : 1, FL_C(FL_R_LIME, 2));
-            if (beat) {                          /* (a beat: a tuft, its tips lit) */
-                fb_pset(cx, gy - 4, FL_C(FL_R_LIME, 1));
-                fb_pset(cx + 1, gy - 2, FL_C(FL_R_LIME, 2));
-                fb_pset(cx - 1, gy - 2, FL_C(FL_R_LIME, 2));
-                fb_pset(cx + 2, gy - 3, FL_C(FL_R_LIME, 1));
-                fb_pset(cx - 2, gy - 3, FL_C(FL_R_LIME, 1));
-            }
-        }
+        int x = sq_cell_x(i, st), w = sq_cell_x(i + 1, st) - x, beat = (i * cs.beats) % st == 0;
+        if (on)
+            fb_rect(x + 1, y + 2, w >= 14 ? 12 : w > 4 ? w - 2 : 3, 10, beat ? FL_BG2 : cf_panel(1));
+        else if (beat)
+            fb_rect(x + 1, y + 6, 2, 2, FL_BG3);
     }
 }
 
@@ -279,33 +240,16 @@ static void sq_bar_drums(const sq_pat_t *p, int rb, int on)
 /* playing: a firefly over the bar that plays, where the time is in it, and pollen rising from the flower that
  * sounded last (from the organism itself: never over the canvas at random) */
 static int sq_playing_here(void) { return cf_sn.sq_on && cf_sn.sq_pat == squ.pat && cf_sn.sq_bt; }
-static void sq_firefly(int x, int y)
-{
-    fb_rect(x, y, 2, 2, FL_C(FL_R_SAND, 0));
-    fb_pset(x - 1, y, FL_C(FL_R_LIME, 0));
-    fb_pset(x + 2, y + 1, FL_C(FL_R_LIME, 0));
-    fb_pset(x, y - 1, FL_C(FL_R_LIME, 1));
-    fb_pset(x + 1, y + 2, FL_C(FL_R_LIME, 1));
-    fb_pset(x - 3, y + 1, FL_C(FL_R_LIME, 1));   /* (its trail) */
-    fb_pset(x - 5, y + 1, FL_C(FL_R_LIME, 2));
-}
+static void sq_firefly(int x, int y) { fb_rect(x, y, 3, 3, C_ACC(0)); }   /* what plays: a yellow dot */
 static void sq_play_marks(const sq_pat_t *p, uint32_t trk)
 {
     int b = (int)sq_trk_bar(p, trk, cf_sn.sq_n), y = SQG_Y0 + b * SQG_RH, k, cx, age;   /* (the track's bar) */
     if (!sq_playing_here())
         return;
-    sq_firefly(SQG_X0 + (int)(cf_sn.sq_t * (uint32_t)(SQG_X1 - SQG_X0) / cf_sn.sq_bt), y + 1);
-    k = cf_sn.sq_lit[trk];                       /* (where it sounded: 1/96 of the bar) */
-    age = (int)(cf_sn.now_ms - cf_sn.sq_lit_t[trk]);
-    if (k == 0xFF || k >= (int)SQ_U || age < 0 || age > 450)
-        return;
-    cx = sq_pos_x((uint32_t)k);
-    {
-        uint8_t c = FL_C(trk == SQ_DRUMS ? sq_lane_ink(squ.lane).ramp : FL_R_SAND, age < 220 ? 0 : 1);
-        fb_pset(cx - 2, y - age / 90, c);
-        fb_pset(cx + 2, y - 1 - age / 120, c);
-        fb_pset(cx, y - 2 - age / 70, c);
-    }
+    fb_rect(SQG_X0 + (int)(cf_sn.sq_t * (uint32_t)(SQG_X1 - SQG_X0) / cf_sn.sq_bt), y, 2, 14, C_ACC(0));
+    (void)k;
+    (void)cx;
+    (void)age;
 }
 
 /* step i's name ("Cmaj7"), a bass step's note ("C2"), as it plays (sqv) */
@@ -371,7 +315,7 @@ static void draw_sq_track(void)
             str_cpy(c, "REC bar ", sizeof c);
             kint(c + 8, (int)sq_trk_bar(p, squ.trk, cf_sn.sq_n) + 1, sqk.on ? " of 8" : 0);
         }
-        fb_text_r(&CF_FONT_UI, 232, Y_VIEW + 4, c, FL_C(FL_R_FIRE, 1), 1);
+        fb_text_r(&CF_FONT_UI, 232, Y_VIEW + 4, c, C_RED, 1);
     } else {
         char d[24];
         fb_signs(c, d, sizeof d);
@@ -397,7 +341,7 @@ static void draw_sq_track(void)
         char d[2];
         d[0] = (char)('0' + (cf_sn.sq_cin + 95u) / 96u % 10u);
         d[1] = 0;
-        fb_text_halo(&CF_FONT_UI, 120 - fb_text_w(&CF_FONT_UI, d, 4) / 2, SQG_Y0 + 20, d, FL_C(FL_R_ROSE, 1), FL_BG, 4);
+        fb_text_halo(&CF_FONT_UI, 120 - fb_text_w(&CF_FONT_UI, d, 4) / 2, SQG_Y0 + 20, d, C_ACC(0), FL_BG, 4);
     }
     /* the cursor: a step's frame (DRUMS: the bar's) */
     {
@@ -412,6 +356,7 @@ static void draw_sq_track(void)
     /* the caption at the foot of the view, while the track's bars leave it room (its 8th bar's row is there): an
      * empty Drums track says how a whole rhythm comes in (0.7: the gesture was in the GLO help alone) */
     if (sq_ts(p, squ.trk) + sq_tbars(p, squ.trk) < SQ_BARS && cf_sn.sq_rec == 0xFFu) {
+        fb_rect(X_L, Y_VIEW + H_VIEW - 15, X_R - X_L, 15, FL_BG);
         if (drums && !sq_drums(p)) {
             draw_chip_text_c(Y_VIEW + H_VIEW - 14, "hold [EDIT], [PRESETS]: a rhythm", FL_INK3);
         } else {                                 /* (SEL: a tap, a hold; the drum's name while it fits) */
@@ -441,19 +386,8 @@ static void draw_sq_track(void)
 /* a track's sign, 11 x 11: a flower (CHORDS), a bud (BASS), star flowers (LAYER), daisies (DRUMS) */
 static void sq_track_icon(int x, int y, uint32_t trk, sq_ink_t k)
 {
-    static const char *const FLOWER[11] = {"...aba.....", "..abeba....", "...aba.....", "....h......", "....h..gg..",
-                                           "....hhgg...", "..gghh.....", "...gh......", "....h......", "....h......",
-                                           "....i......"};
-    static const char *const BUD[11] = {"....a......", "...aab.....", "..aabbc....", "..abbcc....", "...bcc.....",
-                                        "....h......", "....h.gg...", "....hgg....", "..ggh......", "...gh......",
-                                        "....i......"};
-    static const char *const DAISIES[11] = {".a.........", "aea....a...", ".a....aea..", ".h.....a...", ".h.....h...",
-                                            "..h...h....", "..h.a.h....", "..haeah....", "...hah.....", "...hh......",
-                                            "...i......."};
-    static const char *const STAR[11] = {"...a.......", "..aba......", ".abeba.....", "..aba......", "...a.......",
-                                         "...h..a....", "...h.aba...", "...hh.a....", "....hgh....", "....h......",
-                                         "....i......"};
-    sq_sprite(x, y, trk == SQ_DRUMS ? DAISIES : trk == SQ_BASS ? BUD : trk == SQ_LAYER ? STAR : FLOWER, 11, 11, k);
+    (void)trk;
+    fb_rbox(x + 2, y, 6, 11, 1, sq_shade(k.ramp, 1));   /* (its colour) */
 }
 
 /* a track's bars in small: a dash for a step (its root's colour), a dot for a drum hit. Its own bars only, as wide as
@@ -529,9 +463,9 @@ static void sq_pat_row(int y0)                   /* the patterns' letters and SO
     }
 }
 
-#define SQT_Y (VIEW_Y - 4)
-#define SQT_H 18
-#define SQT_PITCH 19
+#define SQT_Y (VIEW_Y - 5)
+#define SQT_H 17
+#define SQT_PITCH 18
 #define SQT_W 104                                /* a track's strip; the picked track's row ends in its EDIT chip */
 /* The play pointers by the player's own clock (GPT's 0.7.2-rc25): the frame's snapshot (cf_sn) is a draw behind */
 static int sq_cursor_x(const sq_pat_t *p, unsigned track, unsigned bar, unsigned tick, unsigned ticks)
@@ -578,19 +512,19 @@ static void draw_sq_tracks(void)
     }
     for (r = 0; r < SQ_NTRK; r++) {             /* four rows, 18 px, 1 apart (0.7: room for the caption under
                                                   * them); a muted track's dark */
-        int y = SQT_Y + (int)r * SQT_PITCH, sel = r == squ.trk, mute = (p->mute >> r) & 1u, ym = y + 9;
+        int y = SQT_Y + (int)r * SQT_PITCH, sel = r == squ.trk, mute = (p->mute >> r) & 1u, ym = y + 8;
         int has = !sq_empty(p) && (r == SQ_DRUMS ? sq_drums(p) : r == SQ_BASS ? sq_own(p, SQ_BASS) :
                                    sq_count(p, r) > 0);   /* (Bass: by its window, as the playback follows the chords
                                                   * when it has nothing there: 0.7) */
         sq_ink_t k = r == SQ_DRUMS ? sq_lane_ink(0) : sq_root_ink(r == SQ_BASS ? 7u : r == SQ_LAYER ? 4u : 0u);
-        fb_rbox(6, y, 228, 18, 3, sel ? cf_panel(2) : FL_BG1);
+        fb_rbox(6, y, 228, 17, 2, sel ? cf_panel(2) : FL_BG1);
         if (sel && squ.sel_down && !squ.cpy && sq_track_has(p, r)) {   /* SEL held: the row fills as the seconds go
                                                   * (then it clears) */
             uint32_t t = cu.now - squ.sel_down;
-            fb_rect(7, y + 1, (int)(t >= SQ_CLEAR_MS ? 226u : t * 226u / SQ_CLEAR_MS), 16, FL_C(FL_R_FIRE, 3));
+            fb_rect(7, y + 1, (int)(t >= SQ_CLEAR_MS ? 226u : t * 226u / SQ_CLEAR_MS), 15, fb_mix(FL_BG, C_RED, 1u));
         }
         if (sel)
-            fb_rframe(6, y, 228, 18, squ.sel_down && !squ.cpy && sq_track_has(p, r) ? FL_C(FL_R_FIRE, 1) : C_ACC(1));
+            fb_rframe(6, y, 228, 17, squ.sel_down && !squ.cpy && sq_track_has(p, r) ? C_RED : C_ACC(1));
         sq_track_icon(13, ym - 5, r, k);
         fb_text(&CF_FONT_UI, 30, ym - 6, SQ_TRK_NAME[r], mute ? FL_INK3 : sel ? FL_INK : FL_INK2, 1);
         if (sel)                                 /* (what opens it, on the row itself: the top bar has no room) */
@@ -610,12 +544,12 @@ static void draw_sq_tracks(void)
     }
     /* what the lower knob does here: the top bar has room for one hint (0.7, the owner's pick: a caption at the
      * bottom, where the song's sits) */
-    draw_chip_text_c(VIEW_Y - 1 + 3 * 24 + 2, "[ALGO] track  [EDIT] open it", FL_INK2);
+    draw_chip_text_c(Y_VIEW + H_VIEW - 14, "[ALGO] track  [EDIT] open it", FL_INK2);
     if (squ.sel_down && !squ.cpy && squ.pat < SQ_NPAT && sq_track_has(p, squ.trk)) {
         /* SEL held on a track: what will happen, the seconds left to it, how to keep it (the owner, 2026-10-19: three
          * seconds, a countdown, "чтобы пользователь понимал что произойдёт") */
         uint32_t tm = cu.now - squ.sel_down, left = tm >= SQ_CLEAR_MS ? 0u : (SQ_CLEAR_MS - tm + 999u) / 1000u;
-        uint8_t warn = FL_C(FL_R_FIRE, 1);
+        uint8_t warn = C_RED;
         char a[20], d[2];
         str_cpy(a, "Clear ", sizeof a);
         str_cpy(a + 6, SQ_TRK_NAME[squ.trk % SQ_NTRK], sizeof a - 6u);
@@ -773,7 +707,7 @@ static void draw_sq_song(void)
     str_cpy(b + str_len(b), t, 4);
     if (n)
         fb_text_r(&CF_FONT_UI, 212, HEAD_Y + 8, b, FL_INK2, 1);   /* (left of the section's icon, rc6) */
-    draw_chip_text_c(SQS_Y0 + 3 * SQS_RH + 2, n ? "[ALGO] move  [SEL] remove  [EDIT] open" : "", FL_INK2);
+    draw_chip_text_c(Y_VIEW + H_VIEW - 16, n ? "[ALGO] move [SEL] remove [EDIT] open" : "", FL_INK2);
     {
         static const char *const H[2] = {"GLO", "help"};
         draw_hints(H, 1);
@@ -791,7 +725,7 @@ static void draw_sq_help(void)
                                      "hold [OCT+], turn [SELECT]:", "   copy the pattern there",
                                      "hold [SEL]: clear the track", "hold [REC]: undo last change",
                                      "[GLO] close", 0};
-    static const char *const SO[] = {"upper keys A..J: add at the end", "[ALGO] move the frame",
+    static const char *const SO[] = {"upper keys: add at the end", "[ALGO] move the frame",
                                      "[SEL] remove it  [EDIT] open it", "[PLAY] play from the frame",
                                      "hold [REC]: undo last change", "[GLO] close", 0};
     /* (no "[SEQ] home": SEQ's way home is no news, "лишнее", the owner on rc4) */
@@ -820,9 +754,9 @@ static void draw_sq_help(void)
     int n = 0, i;
     while (l[n])
         n++;
-    draw_panel(10, Y_VIEW + 4, 220, 10 + n * 14);   /* (up to 9 lines, 14 px apart) */
+    draw_panel(10, Y_VIEW + 4, 220, 10 + n * 13);   /* (up to 9 lines, 14 px apart) */
     for (i = 0; i < n; i++)
-        draw_chip_text(18, Y_VIEW + 9 + i * 14, l[i], FL_INK);
+        draw_chip_text(18, Y_VIEW + 8 + i * 13, l[i], FL_INK);
 }
 
 static void draw_seq(void)
@@ -830,9 +764,7 @@ static void draw_seq(void)
     if (cu.scr == SCR_SQED) {
         draw_sq_track();
     } else {
-        flora_render(&flo, &fl_cv);
-        draw_plant(Y_VIEW);
-        fb_veil(0, Y_VIEW, FB_W, H_VIEW, FL_BG);   /* (the plant faint: the picture leads) */
+        fb_rect(0, Y_VIEW, FB_W, H_VIEW, FL_BG);
         if (squ.pat == SQ_SONGPG)
             draw_sq_song();
         else

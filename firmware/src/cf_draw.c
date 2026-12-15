@@ -2,18 +2,26 @@
  * CoralFlower: drawing the screens into the framebuffer (cf_fb.c). Pure drawing: what to show comes from cf_ui.c
  * through the small structs below. Included after cf_state.h, before cf_ui.c.
  *
- *   y   0..15   the top bar: the sound or the screen's name, the battery
- *   y  16..155  the view: the plant (HOME) or the screen's own picture, popups over it
- *   y 158..197  the keys: the upper row (11 keys, 15 px) over the lower row (16 keys, 24 px: the note over the
+ * dendelion's grid (the P3 look, drawn at the panel's own 240 x 240):
+ *   edge, 3 px  the time ring (draw_ring): beats, bars or a take; dark pieces when the time stands
+ *   y   2..17   the top bar: the sound or the screen's name, the battery; x 8..231 from here down
+ *   y  18..155  the view: the screen's own picture, popups over it
+ *   y 157..194  the keys: the upper row (11 keys) over the lower row (16 keys, 14 px apart: the note over the
  *               scale degree), as on the unit
- *   y 203..239  the four knobs: name, value, a bar (a gap above them and between them)
+ *   y 198..234  the four knobs: name in the knob's colour, value, a bar
  */
 
-#define Y_TOP 0
-#define Y_VIEW 16
-#define H_VIEW 140
-#define Y_KEYS 158
-#define Y_KNOBS 203
+#define Y_TOP 2
+#define Y_VIEW 18
+#define H_VIEW 138
+#define Y_KEYS 157
+#define Y_KNOBS 198
+#define X_L 8                                     /* the margins: the time ring runs round the picture's edge */
+#define X_R 232
+
+/* (flora.c had the sine the views use: Q14, 1024 a turn) */
+static int32_t fl_fsin(int32_t a) { return osc_sine((uint32_t)a << 22) >> 1; }
+static int32_t fl_fcos(int32_t a) { return fl_fsin(a + 256); }
 
 typedef struct { char name[12]; char val[14]; int16_t bar; uint8_t dis, sel; } cf_knob_t;   /* bar 0..255, -1 none */
 typedef struct { char top[8]; char bot[8]; uint8_t style, btn, icon; } cf_keycap_t;   /* btn: a chord button's cap;
@@ -35,7 +43,7 @@ static uint32_t cf_batt(void)                    /* 4 charging (USB), else 0..3 
 static void draw_battery(int x, int y)
 {
     uint32_t b = cf_batt(), i, n;
-    uint8_t c = b == 0u ? FL_C(FL_R_ROSE, 1) : b == 4u ? FL_C(FL_R_LIME, 1) : FL_INK2;
+    uint8_t c = b == 0u ? C_RED : b == 4u ? C_SEC(1) : FL_INK2;
     fb_rframe(x, y, 18, 10, c);
     fb_rect(x + 18, y + 3, 2, 4, c);
     n = b == 4u ? (cu.now / 450u) % 4u : b;      /* charging: the cells fill one by one */
@@ -59,21 +67,17 @@ static void draw_lock(int x, int y, uint8_t c)
 static void draw_topbar(const char *left, const char *mid)
 {
     fb_rect(0, Y_TOP, FB_W, 16, FL_BG);
-    fb_text(&CF_FONT_UI, 4, Y_TOP + 1, left, FL_INK, 1);
+    fb_text(&CF_FONT_UI, X_L, Y_TOP + 1, left, C_SEC(1), 1);
     if (mid)
         fb_text_r(&CF_FONT_UI, 206, Y_TOP + 1, mid, FL_INK3, 1);
-    draw_battery(216, Y_TOP + 3);
-    fb_hline(0, Y_TOP + 15, FB_W, FL_BG1);
+    draw_battery(212, Y_TOP + 3);
 }
 
 /* ---------------------------------------------------------------- panels --- */
-/* the lower half takes the scene's tint (dusk violet by the plant, deep water by the coral): what = 0 the floor under
+/* what = 0 the floor under
  * the keys and knobs, 1 a keycap or a knob cell, 2 a raised one (a chord button, a knob just turned, the keys of the
  * sounding root) */
-static uint8_t cf_panel(int what)
-{
-    return (uint8_t)((flo.species == FL_SP_CORAL ? FL_S0 : FL_L0) + what);
-}
+static uint8_t cf_panel(int what) { return (uint8_t)(56 + what); }
 
 /* ------------------------------------------------------------------ keys --- */
 /* where key k's cap sits: lower keys on a 15 px grid, upper keys over the gaps between them */
@@ -83,48 +87,37 @@ static void key_box(int key, int *x, int *y, int *w, int *h)
     for (k = 0; k < key; k++)
         lower += !cf_key_is_upper(k);
     if (cf_key_is_upper(key)) {
-        *x = lower * 15 - 7;
+        *x = X_L + lower * 14 - 7;
         *y = Y_KEYS;
-        *w = 14;
-        *h = 15;
+        *w = 13;
+        *h = 14;
     } else {
-        *x = lower * 15;
-        *y = Y_KEYS + 16;
-        *w = 14;
-        *h = 24;
+        *x = X_L + lower * 14;
+        *y = Y_KEYS + 15;
+        *w = 13;
+        *h = 23;
     }
 }
 
-/* a chord button's name: its letters in the UI face, its added degree as a small digit at their top right (M7 as M
- * with a small 7), so a two-part name fits the 14 px cap */
+/* a chord button's name at 6 px a character, so two ("M7") fit its 13 px cap; longer ones in the micro face, HOLD over
+ * its neighbours' gaps */
 static void draw_button_name(int x, int y, int w, int h, const char *name, uint8_t ink)
 {
-    char l[8], dg[4], b[8];
-    int i, nl = 0, nd = 0, wl, cx;
-    for (i = 0; name[i] && nl < 7; i++) {
+    char l[8], b[8];
+    int i, n = 0, cx;
+    for (i = 0; name[i] && n < 7; i++) {
         uint8_t ch = (uint8_t)name[i];
-        if (ch >= 0x10u && ch <= 0x19u)          /* (the micro face's raised digits) */
-            ch = (uint8_t)('0' + ch - 0x10u);
-        if (ch >= '0' && ch <= '9') {
-            if (nd < 3)
-                dg[nd++] = (char)ch;
-        } else {
-            l[nl++] = (char)ch;
-        }
+        l[n++] = (char)(ch >= 0x10u && ch <= 0x19u ? '0' + ch - 0x10u : ch);   /* (the micro face's raised digits) */
     }
-    if (!nl) {                                   /* a degree alone ("7", "9": an added tone): big */
-        for (i = 0; i < nd; i++)
-            l[nl++] = dg[i];
-        nd = 0;
-    }
-    l[nl] = 0;
-    dg[nd] = 0;
+    l[n] = 0;
     fb_signs(l, b, sizeof b);
-    wl = fb_text_w(&CF_FONT_UI, b, 1);
-    cx = x + (w - wl - (nd ? fb_text_w(&CF_FONT_MICRO, dg, 1) : 0)) / 2;
-    fb_text(&CF_FONT_UI, cx, y + (h - 8) / 2 - 3, b, ink, 1);
-    if (nd)
-        fb_text(&CF_FONT_MICRO, cx + wl, y + (h - 8) / 2, dg, ink, 1);
+    if (n == 3) {
+        fb_text_c(&CF_FONT_MICRO, x + w / 2 + 1, y + (h - 5) / 2, l, ink, 1);
+        return;
+    }
+    cx = x + (w - (n * 6 - 1)) / 2 - (n == 1);
+    for (i = 0; i < n; i++)
+        fb_glyph(&CF_FONT_UI, (uint8_t)b[i], cx + i * 6, y + (h - 8) / 2 - 3, ink, 1);
 }
 
 /* a drum's picture on its key (the sequencer's DRUMS) and by its row on the rhythm machine: 7 x 7, centred on cx, cy.
@@ -176,12 +169,14 @@ static void draw_keycap(int key)
     switch (c.style) {
     case KC_ON: fill = C_ACC(1); ink = FL_BG; ink2 = FL_BG; break;
     case KC_DOWN: fill = FL_INK; ink = FL_BG; ink2 = FL_BG; break;
-    case KC_SOUNDING: fill = cf_panel(2); ink = C_ACC(0); ink2 = C_ACC(1); break;
-    case KC_BTN: fill = cf_panel(2); ink = FL_INK; ink2 = FL_INK2; break;
+    case KC_SOUNDING: fill = C_ACC(2); ink = C_ACC(1); ink2 = FL_INK; break;
+    case KC_BTN: fill = cf_panel(2); ink = c.btn ? C_PINK : FL_INK; ink2 = FL_INK2; break;
     case KC_OFF: fill = cf_panel(1); ink = FL_INK3; ink2 = FL_INK3; break;
     case KC_SCALE: fill = cf_panel(1); ink = C_SEC(1); ink2 = FL_INK; break;   /* the tonic: its letter coloured */
     default: fill = cf_panel(1); ink = FL_INK2; ink2 = FL_INK3; break;
     }
+    if (key == CF_NKEYS - 2 && c.btn && str_len(c.top) == 4u)   /* (HOLD: the last upper key, gaps both sides) */
+        x -= 7, w += 14;
     fb_rbox(x, y, w, h, 1, fill);
     if (c.icon) {
         draw_drum_icon(x + w / 2, y + h / 2, c.icon - 1u, ink);
@@ -190,24 +185,32 @@ static void draw_keycap(int key)
     if (!c.top[0])
         return;
     fb_signs(c.top, b, sizeof b);
-    if (fb_text_w(&CF_FONT_UI, b, 1) > w && (c.top[1] < 0x10 || c.top[1] > 0x19) && (c.top[1] < '0' || c.top[1] > '9')) {
-        fb_text_c(&CF_FONT_MICRO, x + w / 2, y + (h - 5) / 2, c.top, ink, 1);   /* (OFF) */
-    } else if (c.btn || cf_key_is_upper(key)) {  /* (the Side algorithms have chord buttons on the lower row too) */
-        draw_button_name(x, y, w, h, c.top, ink);
+    if (c.btn || cf_key_is_upper(key) || str_len(c.top) > 1u) {   /* (Side: chord buttons on the lower row too) */
+        if (c.bot[0] && !c.btn && !cf_key_is_upper(key)) {
+            char d[8];
+            fb_signs(c.bot, d, sizeof d);
+            draw_button_name(x, y + 1, w, 12, c.top, ink);
+            draw_button_name(x, y + 11, w, 12, c.bot, ink2);
+        } else {
+            draw_button_name(x, y, w, h, c.top, ink);
+        }
     } else if (c.bot[0]) {
         char d[8];
         fb_signs(c.bot, d, sizeof d);
-        fb_text_c(&CF_FONT_UI, x + w / 2, y, b, ink, 1);
-        fb_text_c(&CF_FONT_UI, x + w / 2, y + 10, d, ink2, 1);
+        fb_text(&CF_FONT_UI, x + 3, y - 1, b, ink, 1);
+        if (d[1])
+            draw_button_name(x, y + 11, w, 12, c.bot, ink2);
+        else
+            fb_text(&CF_FONT_UI, x + 3, y + 9, d, ink2, 1);
     } else {
-        fb_text_c(&CF_FONT_UI, x + w / 2, y + (h - 8) / 2 - 3, b, ink, 1);
+        fb_text(&CF_FONT_UI, x + 3, y + (h - 8) / 2 - 3, b, ink, 1);
     }
 }
 
 static void draw_keys(void)
 {
     int k;
-    fb_rect(0, Y_KEYS, FB_W, Y_KNOBS - Y_KEYS, cf_panel(0));
+    fb_rect(0, Y_KEYS, FB_W, Y_KNOBS - Y_KEYS, FL_BG);
     for (k = 0; k < CF_NKEYS; k++)
         draw_keycap(k);
 }
@@ -216,27 +219,29 @@ static void draw_keys(void)
 static void draw_knobs(void)
 {
     int k;
-    fb_rect(0, Y_KNOBS, FB_W, FB_H - Y_KNOBS, cf_panel(0));
+    fb_rect(0, Y_KNOBS, FB_W, FB_H - Y_KNOBS, FL_BG);
+    fb_rbox(X_L, Y_KNOBS, X_R - X_L, 37, 2, cf_panel(1));
     for (k = 0; k < 4; k++) {
         cf_knob_t o;
-        int x = k * 60, lit;
+        int x = X_L - 2 + k * 56, lit;                /* (a cell: x + 2 .. x + 57) */
         o.name[0] = o.val[0] = 0;
         o.bar = -1;
         o.dis = 0;
         o.sel = 0;
         ui_knob_info(k, &o);
         lit = (int32_t)(cu.now - cu.knob_ms[k]) < 900 && cu.knob_ms[k];
-        fb_rbox(x + 2, Y_KNOBS, 56, 37, 2, cf_panel(lit ? 2 : 1));
+        if (lit)                                  /* (just turned: its cell takes the knob's colour) */
+            fb_rbox(x + 2, Y_KNOBS, 56, 37, 2, fb_mix(cf_panel(1), C_KNOB(k), 1u));
         if (!o.name[0])
             continue;
-        fb_text_c(&CF_FONT_UI, x + 30, Y_KNOBS + 2, o.name, o.dis ? FL_INK3 : (lit ? C_ACC(0) : FL_INK2), 1);
+        fb_text_c(&CF_FONT_UI, x + 30, Y_KNOBS + 2, o.name, o.dis ? FL_INK3 : FL_INK2, 1);
         {
             /* a value of 8 letters or more ("WIDE STRINGS", "DEEP SUB", "16 steps") fills its cell edge to edge or
              * runs into the next one (the owner, 2026-10-19): two lines, broken at a space or after a hyphen (every
              * factory sound is two short words); with no break, or over a bar, its first 8 letters */
             char a[14], c[14];
             int i, cut = 0, w = fb_text_w(&CF_FONT_UI, o.val, 1);
-            uint8_t ink = o.dis ? FL_INK3 : FL_INK;
+            uint8_t ink = o.dis ? FL_INK3 : C_KNOB(k);
             for (i = 1; i <= 8 && o.val[i]; i++)
                 if (o.val[i] == ' ' || o.val[i - 1] == '-')
                     cut = i;
@@ -256,35 +261,44 @@ static void draw_knobs(void)
         if (o.bar >= 0) {
             int bw = 42 * o.bar / 255;
             fb_rect(x + 9, Y_KNOBS + 31, 42, 2, FL_BG3);
-            fb_rect(x + 9, Y_KNOBS + 31, bw, 2, o.dis ? FL_INK3 : C_ACC(1));
+            fb_rect(x + 9, Y_KNOBS + 31, bw, 2, o.dis ? FL_INK3 : C_KNOB(k));
         }
     }
 }
 
 /* ------------------------------------------------------------------ view --- */
-static void draw_plant(int y0)
+/* the time ring: one clock round the picture's edge, clockwise from the top's middle, n pieces (beats, bars, a song's
+ * blocks). pos: how far along it is, in 1/256 of a piece (-1: it stands); from: the first piece lit */
+#define RING_W 3
+static void ring_span(int a, int b, uint8_t c)   /* a..b px along the edge (0..4 * FB_W) */
 {
-    fb_blit2x(0, y0, fl_px, FLW, FLH);
-}
-
-/* the chord's name, big, over the plant (sharp and flat as signs) */
-/* HOME's chord name, its capitals' tops on the line `cap` (the key's in the corner): the root big, what follows it
- * (quality, extensions, bass) small at the top, as a chord symbol is written, then the scale degree; single notes
- * (Off) all big. (The UI face's capitals begin 3 rows under its cell, 6 at 2x.) */
-static void draw_chord_name(int x, int cap, const char *name, const char *small, int single)
-{
-    char b[20], r[4];
-    int n = single ? (int)str_len(name) : 1 + (name[0] && (name[1] == '#' || name[1] == 'b'));
-    str_cpy(r, name, (uint32_t)(n < 3 ? n : 3) + 1u);
-    fb_signs(single ? name : r, b, sizeof b);
-    x += fb_text_halo(&CF_FONT_UI, x, cap - 6, b, FL_INK, FL_BG, 2);
-    if (!single && name[n]) {
-        fb_signs(name + n, b, sizeof b);
-        x += 1 + fb_text_halo(&CF_FONT_UI, x + 1, cap - 3, b, FL_INK, FL_BG, 1);
+    static const int16_t S[6] = {0, 120, 360, 600, 840, 960};   /* right half of the top, right, bottom, left, the top's left */
+    int i;
+    for (i = 0; i < 5; i++) {
+        int p = a > S[i] ? a : S[i], q = b < S[i + 1] ? b : S[i + 1], d = p - S[i], n = q - p;
+        if (n <= 0)
+            continue;
+        switch (i) {
+        case 0: fb_rect(120 + d, 0, n, RING_W, c); break;
+        case 1: fb_rect(FB_W - RING_W, d, RING_W, n, c); break;
+        case 2: fb_rect(FB_W - d - n, FB_H - RING_W, n, RING_W, c); break;
+        case 3: fb_rect(0, FB_H - d - n, RING_W, n, c); break;
+        default: fb_rect(d, 0, n, RING_W, c); break;
+        }
     }
-    if (small && small[0]) {
-        fb_signs(small, b, sizeof b);
-        fb_text_halo(&CF_FONT_UI, x + 6, cap - 3, b, FL_INK2, FL_BG, 1);
+}
+static void draw_ring(int n, int from, int pos, uint8_t c)
+{
+    int i, gap = n > 24 ? 1 : 4;
+    if (n < 1)
+        return;
+    for (i = 0; i < n; i++) {
+        int a = i * 960 / n + gap / 2, b = (i + 1) * 960 / n - gap / 2, e;
+        ring_span(a, b, FL_BG2);
+        if (i < from || pos <= i * 256)
+            continue;
+        e = pos >= (i + 1) * 256 ? b : a + (b - a) * (pos - i * 256) / 256;
+        ring_span(a, e, c);
     }
 }
 
@@ -311,7 +325,7 @@ static int hint_w(const char *const *h, int n)
 static int draw_chip(int x, int y, const char *name)
 {
     int w = fb_text_w(&CF_FONT_UI, name, 1) + 6;
-    fb_rbox(x, y + 1, w, 11, 2, FL_INK2);
+    fb_rbox(x, y + 1, w, 12, 2, FL_INK2);
     fb_text(&CF_FONT_UI, x + 3, y, name, FL_BG, 1);
     return w;
 }
@@ -354,9 +368,9 @@ static void draw_top_hints(int left)            /* left: where the screen's name
     int n = cu_nhints, x, i;
     if (!cu_hints)
         return;
-    while (n > 0 && hint_w(cu_hints, n) > 212 - left - 8)
+    while (n > 0 && hint_w(cu_hints, n) > 207 - left - 8)
         n--;
-    x = 212 - hint_w(cu_hints, n);
+    x = 207 - hint_w(cu_hints, n);
     for (i = 0; i < n; i++) {
         x += draw_chip(x, Y_TOP + 1, cu_hints[2 * i]) + 3;
         x += fb_text(&CF_FONT_UI, x, Y_TOP + 1, cu_hints[2 * i + 1], FL_INK2, 1) + 6;
@@ -367,5 +381,5 @@ static void draw_top_hints(int left)            /* left: where the screen's name
 static void draw_panel(int x, int y, int w, int h)
 {
     fb_rbox(x, y, w, h, 2, FL_BG1);
-    fb_rframe(x, y, w, h, C_ACC(2));
+    fb_rframe(x, y, w, h, C_ACC(1));
 }

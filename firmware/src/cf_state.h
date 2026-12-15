@@ -31,9 +31,10 @@ typedef struct { const char *name; uint8_t ramp; uint32_t light; } cf_theme_t;  
                                                                                      * (0xRRGGBB), 0 = the ramp's */
 static const cf_theme_t CF_THEMES[] = {
     {"Coral", FL_R_ROSE, 0}, {"Amber", FL_R_FIRE, 0}, {"Peach", FL_R_PEACH, 0},
-    {"Lime", FL_R_LIME, 0xB0E34Cu},            /* (the lime ramp's top turned greener: the UI's own) */
+    {"Cyan", FL_R_SEA, 0x67E8F9u},             /* (dendelion's own, in the place of Lime, CoralFlower's default) */
     {"Jade", FL_R_JADE, 0x5BB42Fu},            /* (the jade ramp starts yellow-green: the leaf green instead) */
     {"Sky", FL_R_SEA, 0}, {"Orchid", FL_R_ORCHID, 0}, {"Bone", FL_R_SAND, 0}, {"Mist", FL_R_SAGE, 0},
+    {"Lime", FL_R_LIME, 0xB0E34Cu},
 };
 #define CF_NTHEMES ((int)(sizeof CF_THEMES / sizeof CF_THEMES[0]))
 
@@ -110,7 +111,7 @@ static void cs_defaults(cf_set_t *s)
     s->metro_level = 0;
     s->beats = 4;
     s->bpm = 100;
-    s->accent = 3;                   /* Lime */
+    s->accent = 3;                   /* Cyan */
     s->env_link = 1;
     s->midi_out = 1;
     s->ch_chord = 0;
@@ -182,15 +183,15 @@ static cf_ui_t cu;
 /* the plant */
 #define FLW 120
 #define FLH 70
-static uint8_t fl_px[FLW * FLH] __attribute__((section(".pool")));
-static flora_t flo __attribute__((section(".pool")));
-static flc_t fl_cv = {fl_px, FLW, FLH};
-
 /* ---------------------------------------------------------- colours --- */
 /* palette entries 48..55: the interface colour's ramp, twice (C_ACC and C_SEC: the drawing still tells the two roles
  * apart, they share the one colour) */
 #define C_ACC(s) ((uint8_t)(48 + (s)))
 #define C_SEC(s) ((uint8_t)(52 + (s)))
+#define C_RED ((uint8_t)7)                       /* a take, a warning */
+#define C_PINK ((uint8_t)56)                     /* the chord buttons' names */
+#define C_PURPLE ((uint8_t)59)                   /* the tonic on a drawn keyboard */
+#define C_KNOB(k) ((uint8_t)(60 + ((k) & 3)))    /* blue, green, yellow, orange: KNOB 1..4 */
 static uint32_t cf_pal[64];
 
 #ifndef CF_EMU
@@ -243,15 +244,19 @@ static uint32_t cf_panel_fix(uint32_t c, int colour)
 static void cf_palette_build(void)
 {
     uint32_t i;
+    static const uint32_t NEUT[8] = {0x000000, 0x0D0F14, 0x1E293B, 0x334155, 0xF8FAFC, 0xA3AEC2, 0x64748B, 0xF43F5E};
+    static const uint32_t CYAN[4] = {0xFCD34D, 0x67E8F9, 0x155E75, 0x0E3A49}, GREEN[4] = {0xA7F3D0, 0x6EE7B7, 0x1F7A5C, 0x0F3D2E};
+    static const uint32_t LAST[8] = {0xF7B1AC, 0x12161F, 0x1E293B, 0xC4B5FD, 0x4C8DFF, 0x34D36F, 0xFACC15, 0xFB8B3C};
+    const cf_theme_t *th = &CF_THEMES[cs.accent % CF_NTHEMES];
     for (i = 0; i < FL_PAL_SIZE; i++)
-        cf_pal[i] = fl_pal_rgb[i];
-    for (i = 0; i < 4u; i++) {
-        const cf_theme_t *th = &CF_THEMES[cs.accent % CF_NTHEMES];
-        cf_pal[48 + i] = !i && th->light ? th->light : fl_pal_rgb[FL_C(th->ramp, i)];
-        cf_pal[52 + i] = cf_pal[48 + i];
+        cf_pal[i] = i < 8u ? NEUT[i] : fl_pal_rgb[i];
+    for (i = 0; i < 4u; i++) {                   /* (step 0 is always yellow: what is picked or sounds now) */
+        cf_pal[48 + i] = cs.accent % CF_NTHEMES == 3u || !i ? CYAN[i] : i == 1u && th->light ? th->light :
+                         fl_pal_rgb[FL_C(th->ramp, i)];
+        cf_pal[52 + i] = GREEN[i];
     }
     for (i = 0; i < 8u; i++)
-        cf_pal[56 + i] = fl_back_rgb[i];
+        cf_pal[56 + i] = LAST[i];
 #if !defined CF_EMU && !defined CF_PANEL_PLAIN
     for (i = 0; i < 64u; i++)
         cf_pal[i] = cf_panel_fix(cf_pal[i], i >= FL_RAMP0);

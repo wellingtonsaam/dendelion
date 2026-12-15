@@ -60,16 +60,15 @@ static void draw_head(const char *title)
 {
     char b[24];
     fb_signs(title, b, sizeof b);
-    fb_text_halo(&CF_FONT_UI, 6, HEAD_Y, b, FL_INK, FL_BG, 2);
-    draw_icon(234, HEAD_Y + 14, cu.scr, C_ACC(1));
+    fb_text(&CF_FONT_UI, X_L, HEAD_Y, b, FL_INK, 2);
 }
 static void draw_head_note(const char *note)    /* the green line under a title with no pages */
 {
-    char b[24];
+    char b[34];
     if (!note || !note[0])
         return;
     fb_signs(note, b, sizeof b);
-    fb_text_halo(&CF_FONT_UI, 8, HEAD_LINE, b, C_ACC(1), FL_BG, 1);
+    fb_text(&CF_FONT_UI, X_L, HEAD_LINE, b, C_SEC(1), 1);
 }
 
 static int cv_slide(void)                         /* the picture's x offset now */
@@ -94,23 +93,19 @@ static void draw_chevron(int x, int y, int right, uint8_t c)   /* 5 x 7, its str
  * round (else the arrow at an end is dark) */
 static void draw_pager(int cur, int n, int wrap, const char *name)
 {
-    int i, x = 8, y = HEAD_LINE + 3, lit = cu.now - cv_turn_ms < 220u && cv_turn_ms;
-    uint8_t cl = !wrap && cur == 0 ? FL_BG3 : lit && cv_turn_dir < 0 ? C_ACC(0) : FL_INK2;
-    uint8_t cr = !wrap && cur == n - 1 ? FL_BG3 : lit && cv_turn_dir > 0 ? C_ACC(0) : FL_INK2;
-    draw_chevron(x, y - 1, 0, cl);
-    x += 8;
-    for (i = 0; i < n; i++) {
-        int w = i == cur ? 12 : 4;
-        fb_rect(x, y + 1, w, 4, i == cur ? C_ACC(1) : FL_INK3);
-        x += w + 3;
-    }
-    draw_chevron(x + 2, y - 1, 1, cr);
-    x += 12;
-    if (name && name[0]) {
-        char b[24];
+    int lit = cu.now - cv_turn_ms < 220u && cv_turn_ms, x = X_L;
+    char b[24], t[8];
+    (void)wrap;
+    if (name && name[0]) {                        /* "Pattern . page 1 / 2" */
         fb_signs(name, b, sizeof b);
-        fb_text_halo(&CF_FONT_UI, x + 2, HEAD_LINE, b, C_ACC(1), FL_BG, 1);
+        x += fb_text(&CF_FONT_UI, x, HEAD_LINE, b, C_SEC(1), 1);
+        x += fb_text(&CF_FONT_UI, x, HEAD_LINE, " \x86 ", C_SEC(1), 1);
     }
+    kint(b, cur + 1, " / ");
+    kint(t, n, 0);
+    x += fb_text(&CF_FONT_UI, x, HEAD_LINE, "page ", lit ? FL_INK : C_SEC(1), 1);
+    x += fb_text(&CF_FONT_UI, x, HEAD_LINE, b, lit ? FL_INK : C_SEC(1), 1);
+    fb_text(&CF_FONT_UI, x, HEAD_LINE, t, lit ? FL_INK : C_SEC(1), 1);
 }
 
 /* ---------------------------------------------------- drawing helpers --- */
@@ -173,66 +168,18 @@ static void draw_piano(int x, int y, int lo, int octs, int wk, int h, uint8_t (*
 }
 
 /* ------------------------------------------------- GLOBAL > Display --- */
-/* COLOR: every theme a swatch, this one raised and framed; BACKDROP: the three behind the plant, small, this one
- * framed. Each knob's choices in a row, the one taken marked */
-static void cv_backdrop_thumb(int x, int y, int w, int h, uint32_t bd, int on)
-{
-    int coral = flo.species == FL_SP_CORAL, i;
-    uint8_t base = coral ? FL_S0 : FL_L0;
-    fb_rect(x, y, w, h, FL_BG);
-    if (bd != FL_BD_NONE)
-        for (i = 0; i < 4; i++)                  /* the sky / the water, darker up */
-            fb_rect(x, y + h * i / 4, w, h / 4 + 1, (uint8_t)(base + (coral ? 3 - i : i)));
-    if (bd == FL_BD_SCENE) {
-        if (!coral) {
-            fb_rect(x + w - 11, y + 4, 4, 4, FL_INK2);         /* the moon */
-            fb_rect(x + w - 10, y + 4, 3, 3, (uint8_t)(base + 0));
-            fb_pset(x + 6, y + 5, (cu.now / 600u) & 1u ? FL_INK : FL_INK3);
-            fb_pset(x + 15, y + 3, FL_INK3);
-            for (i = 0; i < w; i++)                            /* far hills */
-                fb_rect(x + i, y + h - 5 - ((i * 7 / w) & 1) - (i % 9 < 4), 1, 6, FL_BG1);
-        } else {
-            for (i = 0; i < 3; i++) {                          /* soft lights drifting */
-                int bx = x + 6 + (int)((i * 13 + cu.now / 90u) % (uint32_t)(w - 10)), by = y + 5 + i * 5;
-                fb_rect(bx, by, 3, 3, (uint8_t)(base + 3));
-            }
-        }
-    } else if (bd == FL_BD_RIPPLES) {                          /* a ring going out */
-        int r = 3 + (int)(cu.now / 70u % 14u), cx = x + w / 2, cy = y + h - 3, a;
-        for (a = 0; a < 512; a += 24) {
-            int px = cx + (int)((r * fcos_ui(a)) >> 14) * 3 / 2, py = cy - (int)((r * fsin_ui(a)) >> 14);
-            if (px > x && px < x + w - 1 && py > y)
-                fb_pset(px, py, FL_INK3);
-        }
-    }
-    if (on) {
-        fb_frame(x - 2, y - 2, w + 4, h + 4, C_ACC(1));
-    } else {
-        fb_frame(x - 1, y - 1, w + 2, h + 2, FL_BG2);
-    }
-}
+/* COLOR: every theme a swatch, this one framed, its name under them */
 static void view_display(int x0)
 {
-    static const char *const BD[FL_NBD] = {"Scene", "Ripples", "None"};
-    int i, n = CF_NTHEMES, sw = 14, gap = 6, tw = n * sw + (n - 1) * gap, x = x0 + (216 - tw) / 2, y = VIEW_Y + 4;
+    int i, n = CF_NTHEMES, sw = 14, gap = 7, tw = n * sw + (n - 1) * gap, x = x0 + (216 - tw) / 2, y = VIEW_Y + 12;
     for (i = 0; i < n; i++) {
         int on = i == cs.accent % CF_NTHEMES, xx = x + i * (sw + gap);
-        uint8_t c = FL_C(CF_THEMES[i].ramp, 1);
-        if (on) {
-            fb_rect(xx - 2, y - 2, sw + 4, sw + 4, C_ACC(1));
-            fb_rect(xx - 1, y - 1, sw + 2, sw + 2, FL_BG);
-            fb_rect(xx, y, sw, sw, C_ACC(1));
-            fb_rect(xx, y, sw, 3, C_ACC(0));
-        } else {
-            fb_rect(xx, y + 2, sw, sw - 4, c);
-        }
+        uint8_t c = FL_C(CF_THEMES[i].ramp, i == 3 ? 0 : 1);
+        if (on)
+            fb_rframe(xx - 3, y - 3, sw + 6, sw + 6, FL_INK);
+        fb_rbox(xx, y, sw, sw, 2, on ? C_ACC(1) : c);
     }
-    y += sw + 18;
-    for (i = 0; i < FL_NBD; i++) {
-        int w = 52, xx = x0 + 108 - (3 * w + 2 * 16) / 2 + i * (w + 16), on = (uint32_t)i == cs.backdrop % FL_NBD;
-        cv_backdrop_thumb(xx, y, w, 28, (uint32_t)i, on);
-        fb_text_c(&CF_FONT_UI, xx + w / 2, y + 32, BD[i], on ? FL_INK : FL_INK3, 1);
-    }
+    fb_text_c(&CF_FONT_UI, x0 + 108, y + sw + 12, CF_THEMES[cs.accent % CF_NTHEMES].name, FL_INK, 1);
 }
 
 /* ------------------------------------------------- GLOBAL > OTG / Bluetooth --- */
@@ -300,8 +247,8 @@ static void view_usb(int x0)
         if (events[i] != cv_link_seen[i]) { cv_link_seen[i] = events[i]; cv_link_ms[i] = cu.now; }
         age[i] = cv_link_ms[i] ? (int)(cu.now - cv_link_ms[i]) : 600;
     }
-    fb_text_c(&CF_FONT_MICRO, x0 + 26, y, host ? "OTG IN" : "USB", FL_INK2, 1);
-    fb_text_c(&CF_FONT_MICRO, x0 + 191, y, "BLE MIDI", mode ? C_SEC(1) : FL_INK3, 1);
+    fb_text_c(&CF_FONT_UI, x0 + 26, y - 4, host ? "OTG IN" : "USB", FL_INK2, 1);
+    fb_text_c(&CF_FONT_UI, x0 + 191, y - 4, "BLE MIDI", mode ? C_SEC(1) : FL_INK3, 1);
     cv_link_peer(x0 + 2, y + 17, host, usb ? C_ACC(1) : FL_INK3, usb && age[0] < 400);
     cv_link_peer(x0 + 166, y + 17, mode == 2u, bt ? C_SEC(1) : FL_INK3,
                  bt && (age[1] < 400 || age[2] < 400));
@@ -329,7 +276,7 @@ static void view_usb(int x0)
     fb_line(x0 + 112, y + 25, x0 + 116, y + 21, C_ACC(1));
     fb_rect(x0 + 110, y + 19, 5, 3, C_ACC(0));
     for (i = 0; i < 5; i++) fb_rect(x0 + 94 + i * 6, y + 40, 4, 5, C_ACC(2));
-    fb_text_c(&CF_FONT_MICRO, x0 + 109, y + 1, "FM-1", FL_INK2, 1);
+    fb_text_c(&CF_FONT_UI, x0 + 109, y + 1 - 4, "FM-1", FL_INK2, 1);
     /* Radio waves and two separate directions, both carried by one BLE link. */
     for (i = 0; i < 3; i++) {
         int x = x0 + 136 + i * 8, h = 3 + i * 3;
@@ -348,7 +295,7 @@ static void view_usb(int x0)
     } else if (cf_bt_action == CFBT_FORGET) {
         kfmt(line, sizeof line, "clears BLE pairing only");
         hint = "hold [SAVE] 2 seconds";
-        text_ink = FL_C(FL_R_FIRE, 1);
+        text_ink = C_RED;
     } else if (cf_bt_action == CFBT_UNLINK && cf_bt_can_run()) {
         kfmt(line, sizeof line, "ends the BLE connection"); hint = "hold [SAVE] to unlink";
     } else if (passkey != CF_BLE_NO_PASSKEY) {
@@ -441,15 +388,15 @@ static void view_midi(int x0)
     for (i = 0; i < 5; i++)
         fb_rect(x0 + 16 + i * 6, ym + 4, 4, 7, cf_panel(1));
     fb_rect(x0 + 16, ym - 10, 28, 3, on ? C_ACC(1) : FL_INK3);
-    fb_text_c(&CF_FONT_MICRO, x0 + 30, ym + 19, "USB", FL_INK3, 1);
+    fb_text_c(&CF_FONT_UI, x0 + 30, ym + 19 - 4, "USB", FL_INK3, 1);
     if (cs.clock_in == 1u) {                     /* MIDI clock in: what comes into the unit, a beat light when locked */
         int lit = cf_sn.ext_clock && (int32_t)(cf_sn.now_ms - cf_sn.beat_ms) < 120;
-        fb_text_c(&CF_FONT_MICRO, x0 + 30, ym - 26, cf_sn.ext_clock ? "CLOCK IN" : "NO CLOCK", cf_sn.ext_clock ?
+        fb_text_c(&CF_FONT_UI, x0 + 30, ym - 26 - 4, cf_sn.ext_clock ? "CLOCK IN" : "NO CLOCK", cf_sn.ext_clock ?
                   C_ACC(1) : FL_INK3, 1);
         fb_rect(x0 + 28, ym - 19, 4, 4, lit ? C_ACC(0) : FL_BG3);
     } else if (cs.clock_in == 2u) {              /* .. out: the unit's beat going out, its light while it runs */
         int lit = cf_sn.running && (int32_t)(cf_sn.now_ms - cf_sn.beat_ms) < 120;
-        fb_text_c(&CF_FONT_MICRO, x0 + 30, ym - 26, "CLOCK OUT", on ? C_ACC(1) : FL_INK3, 1);
+        fb_text_c(&CF_FONT_UI, x0 + 30, ym - 26 - 4, "CLOCK OUT", on ? C_ACC(1) : FL_INK3, 1);
         fb_rect(x0 + 28, ym - 19, 4, 4, lit && on ? C_ACC(0) : FL_BG3);
     }
     for (p = 0; p < 4; p++) {                    /* four lanes 18 px apart, their names on them */
@@ -471,6 +418,7 @@ static void view_midi(int x0)
                     fb_rect(px - 2, lane - 2, 5, 5, p ? FL_INK : C_ACC(0));
                 }
             }
+        fb_rect(xa + 4, lane - 4, fb_text_w(&CF_FONT_UI, NM[p], 1) + 5, 9, FL_BG);
         fb_text_halo(&CF_FONT_UI, xa + 6, lane - 6, NM[p], on ? FL_INK2 : FL_INK3, FL_BG, 1);
         fb_rbox(xb, lane - 7, 46, 14, 3, on ? cf_panel(2) : cf_panel(1));
         if (chs)                                 /* (Channels: the knob over each, K1..K4) */
@@ -530,7 +478,7 @@ static void view_reset(int x0)
         {"..#.#..", ".#####.", "##...##", ".#...#.", "##...##", ".#####.", "..#.#.."},   /* a gear: the settings */
     };
     static const char *const NM[3] = {"sounds", "patterns", "settings"};
-    uint8_t warn = FL_C(FL_R_FIRE, 1), ink = cfr.arm || cfr.fin || cfr.go ? warn : FL_INK2;
+    uint8_t warn = C_RED, ink = cfr.arm || cfr.fin || cfr.go ? warn : FL_INK2;
     int i, j, k;
     for (k = 0; k < 3; k++) {
         int cx = x0 + 44 + k * 64, y = VIEW_Y - 4;   /* (64 apart, centred in the view) */
@@ -585,7 +533,7 @@ static void view_play(int x0)
             if (gap)
                 for (x = a1; x < b0; x += 3)
                     fb_pset(x, ya, C_ACC(2));
-            fb_line(b0, ya, b0 + gl, ybb, C_ACC(0));
+            fb_line(b0, ya, b0 + gl, ybb, C_ACC(1));
             fb_rect(b0 + gl, ybb, xr - b0 - gl, 2, C_ACC(1));
         } else {
             fb_rect(b0, ybb, xr - b0, 2, C_ACC(1));
@@ -608,7 +556,7 @@ static void view_play(int x0)
         fb_hline(b0 + 16, ye - sus, xr - b0 - 16, C_ACC(1));
     } else if (cs.retrig == CF_RT_STRIKE || cs.retrig == CF_RT_CHORD) {   /* held: struck again */
         fb_hline(xl + 16, ye - sus, mid - xl - 16, C_ACC(1));
-        fb_line(mid, ye - sus, mid + 3, ye - pk, C_ACC(0));
+        fb_line(mid, ye - sus, mid + 3, ye - pk, C_ACC(1));
         fb_line(mid + 3, ye - pk, mid + 14, ye - sus, C_ACC(1));
         fb_hline(mid + 14, ye - sus, xr - mid - 14, C_ACC(1));
     } else {                                      /* held: it goes on, no new attack */
@@ -653,14 +601,14 @@ static void view_bass(int x0)
     } else {
         if (cs.octaver)
             draw_wave(xa, ym, w, amp / 2 + 1, cyc * 2, ph * 2u, 0, live ? FL_INK2 : FL_INK3, 1);
-        draw_wave(xa, ym, w, amp ? amp : 1, cyc, ph, 0, live ? C_ACC(0) : C_ACC(2), 0);
+        draw_wave(xa, ym, w, amp ? amp : 1, cyc, ph, 0, live ? C_ACC(1) : C_ACC(2), 0);
     }
     draw_piano(x0 + 108 - 35 * 5 / 2, py, 24, 5, 5, 12, cv_bass_mark);
     {                                          /* the octaves under the keys */
         int o;
         for (o = 0; o < 5; o++) {
             char b[3] = {'C', (char)('1' + o), 0};
-            fb_text_c(&CF_FONT_MICRO, piano_cx(x0 + 108 - 35 * 5 / 2, 24, 5, 24 + 12 * o), py + 14, b, FL_INK3, 1);
+            fb_text_c(&CF_FONT_UI, piano_cx(x0 + 108 - 35 * 5 / 2, 24 - 4, 5, 24 + 12 * o), py + 14, b, FL_INK3, 1);
         }
     }
 }
@@ -680,7 +628,7 @@ static void view_glide(int x0)
     xb = xa + (w ? w : 1);
     fb_rect(x0 + 10, yl, xa - x0 - 10, 3, FL_INK2);   /* the note before */
     if (w)
-        fb_line(xa, yl + 1, xb, yh + 1, C_ACC(0));
+        fb_line(xa, yl + 1, xb, yh + 1, C_ACC(1));
     fb_rect(xb, yh, x0 + 206 - xb, 3, C_ACC(1));      /* the note it goes to */
     if (!w)
         fb_rect(xa, yh, 2, yl - yh + 3, C_ACC(2));    /* (no glide: a jump) */
@@ -751,7 +699,7 @@ static void view_va_osc(int x0, uint32_t k, uint32_t pg)
     int32_t mode = cv_va(2u * k + 1u, 0), shape = cv_va(2u * k + 1u, 1), ktrk = cv_va(2u * k + 1u, 2);
     int32_t cyc = cv_cycles(coarse), amp = 4 + 22 * lvl / 127, x, py = 0, ym = VIEW_Y + 30, w = 150, i;
     uint32_t step = cv_step(cyc, w), ph = (uint32_t)fine * 600000u * (cu.now / 40u);
-    uint8_t c = lvl ? C_ACC(0) : FL_INK3;
+    uint8_t c = lvl ? C_ACC(1) : FL_INK3;
     fb_hline(x0 + 4, ym, w, FL_BG3);
     for (x = 0; x < w; x++) {
         int y = ym - (int)(cv_osc(mode, wave, shape, ph + step * (uint32_t)x, x) * amp / 32768);
@@ -765,7 +713,7 @@ static void view_va_osc(int x0, uint32_t k, uint32_t pg)
         char b[2] = {(char)('1' + i), 0};
         fb_rect(bx, VIEW_Y + 54 - 46, 7, 46, FL_BG1);
         fb_rect(bx, VIEW_Y + 54 - h, 7, h, (uint32_t)i == k ? C_ACC(1) : FL_INK3);
-        fb_text_c(&CF_FONT_MICRO, bx + 4, VIEW_Y + 58, b, (uint32_t)i == k ? FL_INK : FL_INK3, 1);
+        fb_text_c(&CF_FONT_UI, bx + 4, VIEW_Y + 58 - 4, b, (uint32_t)i == k ? FL_INK : FL_INK3, 1);
     }
     {                                           /* what the knobs set, in words under the wave */
         char b[40];
@@ -788,7 +736,7 @@ static void view_va_osc(int x0, uint32_t k, uint32_t pg)
         for (i = 0; b[i]; i++)
             if (b[i] >= 'A' && b[i] <= 'Z')
                 b[i] = (char)(b[i] + 32);
-        fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 62, b, FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 67, b, FL_INK3, FL_BG, 1);
     }
 }
 
@@ -820,7 +768,7 @@ static void view_va_filter(int x0, uint32_t pg)
             int y = (y0 * (32 - f) + y1 * f) / 32;
             y = y < 0 ? 0 : y > h ? h : y;
             if (x)
-                fb_line(xa + x - 1, yb - py, xa + x, yb - y, s ? FL_INK2 : C_ACC(0));
+                fb_line(xa + x - 1, yb - py, xa + x, yb - y, s ? FL_INK2 : C_ACC(1));
             py = y;
         }
     }
@@ -829,7 +777,7 @@ static void view_va_filter(int x0, uint32_t pg)
         int ex = xa + cx + (int)fenv * w / 160, ya = yb - h - 4;
         fb_hline(fenv > 0 ? xa + cx : ex, ya, (fenv > 0 ? (int)fenv : -(int)fenv) * w / 160, C_ACC(1));
         fb_rect(ex - 1, ya - 2, 3, 5, C_ACC(1));
-        fb_text_halo(&CF_FONT_MICRO, xa + cx + (fenv > 0 ? -16 : 4), ya - 2, "ENV", C_ACC(1), FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, xa + cx + (fenv > 0 ? -16 : 4), ya - 2, "ENV", C_ACC(1), FL_BG, 1);
     }
     if (pg) {                                    /* DRIVE: the saturation's curve */
         int bx = x0 + 188, by = VIEW_Y + 34, g = 256 + (int)drive * 24, px = 0, pyy = 0;
@@ -842,9 +790,9 @@ static void view_va_filter(int x0, uint32_t pg)
             px = x;
             pyy = yy;
         }
-        fb_text_c(&CF_FONT_MICRO, bx + 11, by + 18, "DRIVE", FL_INK3, 1);
+        fb_text_c(&CF_FONT_UI, bx + 11, by + 18 - 4, "DRIVE", FL_INK3, 1);
     }
-    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 62, N_VA_FTYPE128[ft & 127], FL_INK3, FL_BG, 1);
+    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 67, N_VA_FTYPE128[ft & 127], FL_INK3, FL_BG, 1);
 }
 
 /* ENV k: its shape, attack, hold, decay to the sustain, the release after the key (a mark where it is let go); where it
@@ -862,22 +810,22 @@ static void view_va_env(int x0, uint32_t k, uint32_t pg)
     xs = xd + 34;
     xr = xs + 4 + (int)r * 44 / 127;
     fb_hline(x, yb, xr - x + 6, FL_BG3);
-    fb_line(x, yb, xa, yb - h, C_ACC(0));
+    fb_line(x, yb, xa, yb - h, C_ACC(1));
     fb_hline(xa, yb - h, xh - xa + 1, C_ACC(0));
-    fb_line(xh, yb - h, xd, ys, C_ACC(0));
+    fb_line(xh, yb - h, xd, ys, C_ACC(1));
     fb_hline(xd, ys, xs - xd, C_ACC(0));
-    fb_line(xs, ys, xr, yb, C_ACC(0));
+    fb_line(xs, ys, xr, yb, C_ACC(1));
     fb_vline(xs, yb - h - 2, h + 4, FL_BG3);     /* the key let go */
-    fb_text_c(&CF_FONT_MICRO, xs, yb + 3, "KEY UP", FL_INK3, 1);
+    fb_text_c(&CF_FONT_UI, xs, yb + 3 - 4, "KEY UP", FL_INK3, 1);
     if (k == 0u && pg) {                         /* VEL: how low a soft press's peak stays */
         int vl = h - h * (int)cv_va(11u, 1) / 254;
         for (x = xa; x < xs; x += 3)
             fb_pset(x, yb - vl, FL_INK2);
-        fb_text_halo(&CF_FONT_MICRO, xs + 4, yb - vl - 2, "SOFT", FL_INK2, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, xs + 4, yb - vl - 2, "SOFT", FL_INK2, FL_BG, 1);
     }
     str_cpy(b, k == 0u ? "to: AMP  " : "to: ", sizeof b);
     cv_va_routes(VS_ENV1 + k, b + str_len(b), sizeof b - str_len(b));
-    fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 62, str_len(b) > 4u ? b : "to: nothing yet (MOD)", FL_INK3, FL_BG, 1);
+    fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 67, str_len(b) > 4u ? b : "to: nothing yet (MOD)", FL_INK3, FL_BG, 1);
 }
 
 /* LFO k: its wave, as many cycles as its RATE, as tall as its DEPTH, growing in over its FADE; a dot running along it
@@ -901,20 +849,20 @@ static void view_va_lfo(int x0, uint32_t pg)
                                 : cv_wave(SH[wv % 5], ph);
             int g = fpx && x < fpx ? x * 256 / fpx : 256, y = ym - (int)(v * amp / 32768) * g / 256;
             if (x)
-                fb_line(xa + x - 1, py, xa + x, y, C_ACC(0));
+                fb_line(xa + x - 1, py, xa + x, y, C_ACC(1));
             if (x == dot)
                 fb_rect(xa + x - 1, y - 1, 3, 3, FL_INK);
             py = y;
         }
         str_cpy(b, "to: ", sizeof b);
         cv_va_routes(VS_LFO1 + pg, b + 4, sizeof b - 4u);
-        fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 62, b[4] ? b : "to: nothing yet (MOD)", FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 67, b[4] ? b : "to: nothing yet (MOD)", FL_INK3, FL_BG, 1);
     } else if (pg == 4u) {
         for (i = 0; i < 4; i++) {
             int ym = VIEW_Y + 6 + i * 16, sync = (int)cv_va(22u, (uint32_t)i);
             char b[8] = {'L', 'F', 'O', ' ', (char)('1' + i), 0, 0, 0};
             fb_text_halo(&CF_FONT_UI, xa, ym - 6, b, FL_INK2, FL_BG, 1);
-            draw_wave(xa + 46, ym, 100, 5, 256 * 3, 0, 0, sync ? C_ACC(0) : FL_INK3, 0);
+            draw_wave(xa + 46, ym, 100, 5, 256 * 3, 0, 0, sync ? C_ACC(1) : FL_INK3, 0);
             fb_text_halo(&CF_FONT_UI, xa + 154, ym - 6, sync ? "tempo" : "free", sync ? C_ACC(1) : FL_INK3, FL_BG, 1);
         }
     } else {                                     /* the stereo field, left to right, the unison's voices on it */
@@ -929,7 +877,7 @@ static void view_va_lfo(int x0, uint32_t pg)
                       i ? FL_INK2 : C_ACC(0), 0);
             fb_rect(ex - 2, ym - 2, 5, 5, i ? FL_INK2 : C_ACC(0));
         }
-        fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 62, sp ? "unison voices spread out" : "unison voices in the middle",
+        fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 67, sp ? "unison voices spread out" : "unison voices in the middle",
                      FL_INK3, FL_BG, 1);
     }
 }
@@ -941,7 +889,7 @@ static void view_va_mod(int x0, uint32_t k)
     int32_t src = cv_va(24u + k, 0), dst = cv_va(24u + k, 1), amt = cv_va(24u + k, 2);
     int on = src && dst && amt, ym = VIEW_Y + 24, xa = x0 + 54, xb = x0 + 160, i;
     int th = on ? 1 + (int)(amt < 0 ? -amt : amt) * 3 / 64 : 1;
-    uint8_t c = on ? C_ACC(0) : FL_INK3;
+    uint8_t c = on ? C_ACC(1) : FL_INK3;
     fb_rbox(x0 + 6, ym - 11, 46, 22, 3, on ? cf_panel(2) : cf_panel(1));
     fb_text_c(&CF_FONT_UI, x0 + 29, ym - 6, N_VA_SRC[src % VS_N], on ? FL_INK : FL_INK3, 1);
     fb_rbox(xb, ym - 11, 50, 22, 3, on ? cf_panel(2) : cf_panel(1));
@@ -957,7 +905,7 @@ static void view_va_mod(int x0, uint32_t k)
             b[0] = '+', kint(b + 1, (int)amt, 0);
         fb_text_c(&CF_FONT_UI, (xa + xb) / 2, ym - 16, amt ? b : "0", c, 1);
     }
-    draw_chip_text(x0 + 6, VIEW_Y + 62, on ? (amt > 0 ? "raises it" : "lowers it") :
+    draw_chip_text(x0 + 6, VIEW_Y + 67, on ? (amt > 0 ? "raises it" : "lowers it") :
                  !src ? "[KNOB1] pick what moves it" : !dst ? "[KNOB2] pick what it moves" : "[KNOB3] set amount", FL_INK3);
 }
 
@@ -1083,7 +1031,7 @@ static void draw_alg(uint32_t alg, int cx, int yb, int cw, int rh, int bw, int s
     }
     if (g.fbop >= 0) {                            /* the feedback: a loop over the operator */
         int lx = x[g.fbop] + bw / 2 + 1, fy = y[g.fbop], l = big ? 4 : 2;
-        uint8_t c = big && cv_fg(FP_FB) ? C_ACC(0) : FL_INK3;
+        uint8_t c = big && cv_fg(FP_FB) ? C_ACC(1) : FL_INK3;
         fb_hline(x[g.fbop], fy - l, bw / 2 + l, c);
         fb_vline(lx + l - 1, fy - l, bw / 2 + l, c);
         fb_hline(lx, fy + bw / 2 - 1, l, c);
@@ -1116,22 +1064,22 @@ static void draw_dx_env(int x, int yb, int w, int h, const int *r, const int *l,
     py[4] = CV_LY(l[3]);
     fb_hline(x, pitch ? yb - h / 2 : yb, w, FL_BG3);
     for (i = 0; i < 3; i++)
-        fb_line(px[i], py[i], px[i + 1], py[i + 1], rates ? C_ACC(0) : C_ACC(1));
+        fb_line(px[i], py[i], px[i + 1], py[i + 1], rates ? C_ACC(1) : C_ACC(1));
     fb_hline(px[3], py[3], hold, C_ACC(1));
     fb_vline(px[3] + hold, yb - h, h + 2, FL_BG3);
-    fb_text_c(&CF_FONT_MICRO, px[3] + hold, yb + 4, "KEY UP", FL_INK3, 1);
-    fb_line(px[3] + hold, py[3], px[4], py[4], rates ? C_ACC(0) : C_ACC(1));
+    fb_text_c(&CF_FONT_UI, px[3] + hold, yb + 4 - 4, "KEY UP", FL_INK3, 1);
+    fb_line(px[3] + hold, py[3], px[4], py[4], rates ? C_ACC(1) : C_ACC(1));
     for (i = 0; i < 4; i++) {
         char b[2] = {(char)('1' + i), 0};
         if (rates) {                              /* the segment's number at its middle */
             int sx0 = i < 3 ? px[i] : px[3] + hold, sy0 = i < 3 ? py[i] : py[3];
             int sx1 = i < 3 ? px[i + 1] : px[4], sy1 = i < 3 ? py[i + 1] : py[4];
-            fb_text_halo(&CF_FONT_MICRO, (sx0 + sx1) / 2 + 2, (sy0 + sy1) / 2 - 7, b, FL_INK, FL_BG, 1);
+            fb_text_halo(&CF_FONT_UI, (sx0 + sx1) / 2 + 2, (sy0 + sy1) / 2 - 7, b, FL_INK, FL_BG, 1);
         }
         if (levels) {                             /* the corner it reaches */
             int cxp = i < 3 ? px[i + 1] : px[4], cyp = i < 3 ? py[i + 1] : py[4];
             fb_rect(cxp - 1, cyp - 1, 3, 3, FL_INK);
-            fb_text_halo(&CF_FONT_MICRO, cxp - 1, cyp - 9, b, FL_INK, FL_BG, 1);
+            fb_text_halo(&CF_FONT_UI, cxp - 1, cyp - 9, b, FL_INK, FL_BG, 1);
         }
     }
 #undef CV_LY
@@ -1154,7 +1102,7 @@ static void view_fm_scaling(int x0, uint32_t op, int curves)
         y = c < 2 ? y : -y;                       /* (- lowers it, + raises it) */
         y = ym + y;
         if (x)
-            fb_line(xk + x - 1, py, xk + x, y, C_ACC(0));
+            fb_line(xk + x - 1, py, xk + x, y, C_ACC(1));
         py = y;
     }
     fb_vline(xb, ym - 22, 44, FL_INK3);
@@ -1170,11 +1118,11 @@ static void view_fm_scaling(int x0, uint32_t op, int curves)
         str_cpy(b, CV[lc], sizeof b);
         str_cpy(b + str_len(b), "  ", 3);
         str_cpy(b + str_len(b), CV[rcv], 6);
-        fb_text_halo(&CF_FONT_UI, xk, VIEW_Y + 62, b, FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, xk, VIEW_Y + 67, b, FL_INK3, FL_BG, 1);
         for (x = 0; x < 8; x++)                   /* RATE SCL: the envelopes' speed along the keys */
             fb_rect(xk + 112 + x * 8, VIEW_Y + 70 - 2 - x * rs / 2, 5, 2 + x * rs / 2, rs ? C_ACC(1) : FL_INK3);
     } else {
-        fb_text_halo(&CF_FONT_UI, xk, VIEW_Y + 62, "the level along the keys", FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, xk, VIEW_Y + 67, "the level along the keys", FL_INK3, FL_BG, 1);
     }
 }
 
@@ -1212,7 +1160,7 @@ static void view_fm_tuning(int x0, uint32_t op)
     }
     if (!fixed)
         draw_wave(xa, ym, w, 18, 512, 0, 0, FL_INK3, 1);   /* the note */
-    draw_wave(xa, ym, w, 18, cyc, (uint32_t)det * (cu.now * 40000u), 0, C_ACC(0), 0);
+    draw_wave(xa, ym, w, 18, cyc, (uint32_t)det * (cu.now * 40000u), 0, C_ACC(1), 0);
     fb_text_halo(&CF_FONT_UI, x0 + 176, VIEW_Y + 2, t, FL_INK3, FL_BG, 1);
     fb_text_halo(&CF_FONT_UI, x0 + 176, VIEW_Y + 16, b, FL_INK, FL_BG, 1);
     if (det) {
@@ -1223,7 +1171,7 @@ static void view_fm_tuning(int x0, uint32_t op)
         str_cpy(b + str_len(b), t, 5);
         fb_text_halo(&CF_FONT_UI, x0 + 176, VIEW_Y + 30, b, FL_INK3, FL_BG, 1);
     }
-    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 62, fixed ? "the same pitch on every key" :
+    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 67, fixed ? "the same pitch on every key" :
                  "times the note's pitch (dim)", FL_INK3, FL_BG, 1);
 }
 
@@ -1243,7 +1191,7 @@ static void view_fm_level(int x0, uint32_t op)
     fb_text_halo(&CF_FONT_UI, xa, y + 18, "soft", FL_INK2, FL_BG, 1);
     fb_rect(xa + 40, y + 19, w, 10, FL_BG1);
     fb_rect(xa + 40, y + 19, soft, 10, C_ACC(2));
-    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 62, car ? "carrier: level = loudness" : "modulator: level = brightness",
+    fb_text_halo(&CF_FONT_UI, xa, VIEW_Y + 67, car ? "carrier: level = loudness" : "modulator: level = brightness",
                  FL_INK3, FL_BG, 1);
 }
 
@@ -1275,7 +1223,7 @@ static void view_fm_lfo(int x0, int pg)
                          : wv == 1 ? -cv_wave(2, ph) : cv_wave(SH[wv], ph);
             y = ym - (int)(v * amp / 32768) * g / 256;
             if (x)
-                fb_line(xa + x - 1, py, xa + x, y, i ? C_ACC(1) : C_ACC(0));
+                fb_line(xa + x - 1, py, xa + x, y, i ? C_ACC(1) : C_ACC(1));
             py = y;
         }
         if (pg && sync && !i)
@@ -1308,19 +1256,19 @@ static void view_fm(int x0)
         if (pg < 4u && pg != 2u)                  /* the algorithm, small, this operator lit */
             draw_alg(alg, x0 + 190, VIEW_Y + 52, 9, 10, 6, (int)sec, 0);
         if (pg < 2u)
-            fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 62, pg ? "how loud at each corner" : "how fast to each corner",
+            fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 67, pg ? "how loud at each corner" : "how fast to each corner",
                          FL_INK3, FL_BG, 1);
     } else if (sec == 6u) {
         for (i = 0; i < 4; i++)
             r[i] = cv_fg(FP_PR1 + (uint32_t)i), l[i] = cv_fg(FP_PL1 + (uint32_t)i);
         draw_dx_env(x0 + 8, VIEW_Y + 52, 190, 46, r, l, pg == 0u, pg == 1u, 1);
-        fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 62, "pitch up or down from the note", FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 67, "pitch up or down from the note", FL_INK3, FL_BG, 1);
     } else if (pg == 0u) {                        /* Voice: the algorithm, big */
         cv_alg_t g;
         cv_alg_graph(alg, &g);
         draw_alg(alg, x0 + 108, VIEW_Y + 52, g.ncol > 4 ? 32 : 40, g.nrow > 3 ? 14 : g.nrow > 2 ? 18 : 22,
                  g.nrow > 3 ? 12 : 16, -1, 1);
-        fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 62, "bottom sounds, top shapes it", FL_INK3, FL_BG, 1);
+        fb_text_halo(&CF_FONT_UI, x0 + 8, VIEW_Y + 67, "bottom sounds, top shapes it", FL_INK3, FL_BG, 1);
     } else {
         view_fm_lfo(x0, (int)pg - 1);
     }
@@ -1368,7 +1316,7 @@ static void view_sel(int x0)
     cv_sel_bass = bass_pc < 0 ? 0xFFu : (uint8_t)(48 + bass_pc);
     draw_piano(xk, ky, lo, 3, wk, 26, cv_sel_mark);
     if (bass_pc >= 0)                            /* the bass, in the low octave */
-        fb_text_c(&CF_FONT_MICRO, piano_cx(xk, lo, wk, 48 + bass_pc), ky + 30, "BASS", C_SEC(1), 1);
+        fb_text_c(&CF_FONT_UI, piano_cx(xk, lo - 4, wk, 48 + bass_pc), ky + 30, "BASS", C_SEC(1), 1);
     for (i = 0, stag = 0; i < n; i++) {          /* the chord's notes: the degree over, the name under; a note close
                                                   * to the one before steps its labels out of the way */
         int nx = piano_cx(xk, lo, wk, note[i]);
@@ -1377,9 +1325,9 @@ static void view_sel(int x0)
             continue;
         fb_text_c(&CF_FONT_UI, nx + 1, ky - 13 - stag * 10, cv_degree(note[i] - base + 24, mask), FL_INK, 1);
         cf_pc_name(note[i] % 12, &cu_spell, a);
-        fb_text_c(&CF_FONT_MICRO, nx + 1, ky + 30 + stag * 7, a, FL_INK2, 1);
+        fb_text_c(&CF_FONT_UI, nx + 1, ky + 30 + stag * 7 - 4, a, FL_INK2, 1);
     }
-    fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 62, "press a chord button below", FL_INK3, FL_BG, 1);
+    fb_text_halo(&CF_FONT_UI, x0 + 6, VIEW_Y + 67, "press a chord button below", FL_INK3, FL_BG, 1);
 }
 /* the arrow over the button being edited, in the key row (drawn after the view's clip is let go) */
 static void draw_sel_pointer(void)
@@ -1484,7 +1432,7 @@ static void view_arp(int x0)
         fb_rbox(x0 + 164, VIEW_Y + 50, 44, 11, 2, C_ACC(1));
         fb_text_c(&CF_FONT_UI, x0 + 186, VIEW_Y + 49, "LATCH", FL_BG, 1);
     }
-    draw_chip_text(x0 + 6, VIEW_Y + 62, !cu.arp_on ?
+    draw_chip_text(x0 + 6, VIEW_Y + 67, !cu.arp_on ?
                  (cu.page[SCR_ARP] ? "off: turn [SELECT] to Pattern" : "off: turn [KNOB1] to play it") : cu.page[SCR_ARP] ?
                  (cs.arp.latch ? "plays on when you let go" : "stops when you let go") : run ? WHAT[mode] :
                  "hold a chord to play it", FL_INK3);
@@ -1521,7 +1469,7 @@ static void view_save(int x0)
 {
     uint32_t part = cf_save_part(), idx = cf_snd_save_index(part, cu.save_new), n = cf_snd_count(part), k, nfree = 0;
     int replace = !cu.save_new && cf_snd[part].kind != PK_INIT, del = cu.save_del;
-    uint8_t warn = FL_C(FL_R_FIRE, 1);
+    uint8_t warn = C_RED;
     char b[32];
     if (del) {                                    /* ACTION Delete: what goes, what comes back */
         uint32_t i0 = cf_snd_pos(part);
@@ -1535,7 +1483,7 @@ static void view_save(int x0)
             fb_rect(x0 + 8, VIEW_Y + 64, 200, 6, FL_BG1);
             fb_rect(x0 + 8, VIEW_Y + 64, (int)(t >= 1000u ? 200u : t * 200u / 1000u), 6, warn);
         } else {
-            draw_chip_text(x0 + 8, VIEW_Y + 62, "hold [SAVE] to delete it", warn);
+            draw_chip_text(x0 + 8, VIEW_Y + 67, "hold [SAVE] to delete it", warn);
         }
         return;
     }
@@ -1555,10 +1503,10 @@ static void view_save(int x0)
         fb_rect(x0 + 8, VIEW_Y + 64, 200, 6, FL_BG1);
         fb_rect(x0 + 8, VIEW_Y + 64, w, 6, C_ACC(0));
     } else {                                      /* how; and the user slots left (32 in all) */
-        draw_chip_text(x0 + 8, VIEW_Y + 62, nfree || replace ? "hold [SAVE] to keep it" : "no free slot",
+        draw_chip_text(x0 + 8, VIEW_Y + 67, nfree || replace ? "hold [SAVE] to keep it" : "no free slot",
                        nfree || replace ? FL_INK2 : C_ACC(0));
         kint(b, (int)nfree, " free");
-        fb_text_r(&CF_FONT_UI, x0 + 208, VIEW_Y + 62, b, FL_INK3, 1);
+        fb_text_r(&CF_FONT_UI, x0 + 208, VIEW_Y + 67, b, FL_INK3, 1);
     }
 }
 

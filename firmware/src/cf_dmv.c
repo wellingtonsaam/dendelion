@@ -8,21 +8,22 @@ static int cv_head_x;                            /* (the rhythm's head line: whe
 /* the plaque at xr (its right edge) on the top line, as HOME's "SEQ A" always looked; returns its left edge. What plays
  * leads it as its section's icon at 1x (rc6: the notes for a pattern or the song, the drum for a rhythm, the same
  * drawings as the heads'); a take keeps its square, the record dot */
-static int dm_plaque_chip(int xr, const char *b, uint32_t kind)
+static int dm_plaque_chip_at(int xr, int y, const char *b, uint32_t kind)   /* y: the line */
 {
     int icon = kind != DMP_REC && kind != DMP_RECIN;
     int w = fb_text_w(&CF_FONT_UI, b, 1) + 12 + (icon ? 2 : 0), x = xr - w;
-    uint8_t box = kind == DMP_REC ? FL_C(FL_R_FIRE, 2) : kind == DMP_RECIN || kind == DMP_PALE ? FL_BG2 : cf_panel(2);
-    uint8_t dot = kind == DMP_REC ? FL_INK : kind == DMP_RECIN ? FL_C(FL_R_FIRE, 1) : kind == DMP_PALE ? FL_BG3 :
+    uint8_t box = kind == DMP_REC ? C_RED : kind == DMP_RECIN || kind == DMP_PALE ? FL_BG2 : cf_panel(2);
+    uint8_t dot = kind == DMP_REC ? FL_INK : kind == DMP_RECIN ? C_RED : kind == DMP_PALE ? FL_BG3 :
                   C_ACC(0);
-    fb_rbox(x, Y_TOP + 2, w, 11, 2, box);
+    fb_rbox(x, y + 1, w, 12, 2, box);
     if (icon)
-        draw_icon1(x + 2, Y_TOP + 4, dm_plaque_rhythm ? SCR_DRUM : SCR_SQ, dot);
+        draw_icon1(x + 2, y + 3, dm_plaque_rhythm ? SCR_DRUM : SCR_SQ, dot);
     else
-        fb_rect(x + 3, Y_TOP + 5, 4, 4, dot);
-    fb_text(&CF_FONT_UI, x + (icon ? 11 : 9), Y_TOP + 1, b, kind == DMP_PALE ? FL_INK3 : FL_INK, 1);
+        fb_rect(x + 3, y + 4, 4, 4, dot);
+    fb_text(&CF_FONT_UI, x + (icon ? 11 : 9), y, b, kind == DMP_PALE ? FL_INK3 : FL_INK, 1);
     return x;
 }
+static int dm_plaque_chip(int xr, const char *b, uint32_t kind) { return dm_plaque_chip_at(xr, Y_TOP + 1, b, kind); }
 /* the other pages' top line (cf_ui_draw): the plaque where the hint stands (it says what PLAY stops); 1 drawn */
 static int dm_plaque_top(void)
 {
@@ -30,7 +31,7 @@ static int dm_plaque_top(void)
     uint32_t kind = dm_plaque(b, sizeof b);
     if (!dm_plaque_here(kind) || (kind == DMP_PALE && cu.scr != SCR_SEQ))
         return 0;
-    dm_plaque_chip(212, b, kind);
+    dm_plaque_chip(207, b, kind);
     return 1;
 }
 
@@ -66,14 +67,15 @@ static void dm_draw_help(void)
     int n = 0, i;
     while (L[n])
         n++;
-    draw_panel(10, Y_VIEW + 4, 220, 10 + n * 14);
+    draw_panel(10, Y_VIEW + 4, 220, 10 + n * 13);
     for (i = 0; i < n; i++)
-        draw_chip_text(18, Y_VIEW + 9 + i * 14, L[i], FL_INK);
+        draw_chip_text(18, Y_VIEW + 8 + i * 13, L[i], FL_INK);
 }
 
 /* the drum machine: its drums' rows of hits, each led by its drum's picture
  * (both bars of a 2-bar one, a dashed line between), a cursor running over them while it plays. Its name blinks while
  * it waits for the bar line; a dot after it: the user's KIT or SWING on it (SEL takes them back) */
+static uint32_t beats_of(const dm_rhythm_t *y) { return y->beats ? y->beats : 4u; }
 static void view_drum(int x0)
 {
     uint32_t r = dm_cur(), sd, nb, steps, l, b, i, nl = 0;
@@ -93,7 +95,6 @@ static void view_drum(int x0)
         fb_rect(x0 - 6, yr + 6, 26, 7, FL_BG);  /* (rc6, the designer's R1: its drum's picture on a clear cell, as on
                                                   * the DRUMS editor's keys; the hand kit's congas and clave) */
         draw_drum_icon(x0 + 3, yr + 8, sq_lane_pic(l, dm_kit(r)), FL_INK2);
-        fb_hline(gx, yr + SQG_GND + 1, gw, FL_BG3);
         for (b = 0; b < nb; b++) {
             uint32_t m = dm_mask(r, l, b);
             for (i = 0; i < sd; i++) {
@@ -103,7 +104,7 @@ static void view_drum(int x0)
                 if ((m >> i) & 1u)
                     sq_flower(cx, yr, cw, 2, sq_lane_ink(l), 0);
                 else
-                    fb_rect(cx, yr + SQG_GND, 1, 1, FL_BG3);
+                    fb_rect(cx - 3, yr + 2, cw >= 14 ? 12 : cw > 4 ? cw - 2 : 3, 10, i * beats_of(y) % sd ? cf_panel(1) : FL_BG2);
             }
         }
     }
@@ -111,12 +112,12 @@ static void view_drum(int x0)
         int xb = gx + (int)sd * gw / (int)steps - 1;
         int yy;
         for (yy = yt; yy < yt + k * row; yy += 4)
-            fb_rect(xb, yy, 1, 2, FL_C(FL_R_ORCHID, 2));
+            fb_rect(xb, yy, 1, 2, FL_INK3);
     }
     if (play && cf_sn.sq_bt) {                   /* (playing: where it is) */
         uint32_t pos = cf_sn.dm_bar * sd * 256u + cf_sn.dm_t * sd * 256u / cf_sn.sq_bt;
         int xc = gx + (int)(pos * (uint32_t)gw / (steps * 256u));
-        fb_rect(xc, yt - 2, 1, k * row + 2, FL_C(FL_R_FIRE, 1));
+        fb_rect(xc, yt, 2, k * row, C_ACC(0));
     }
 }
 static void draw_drum(void)
@@ -126,9 +127,7 @@ static void draw_drum(void)
     uint32_t beats = y->beats;                   /* (its own TIME SIG) */
     int wait = cf_sn.dm_on && cf_sn.dm_next == r && cf_sn.dm_r != r, lit = cu.now - cv_turn_ms < 220u && cv_turn_ms;
     char t[40], a[8];
-    flora_render(&flo, &fl_cv);
-    draw_plant(Y_VIEW);
-    fb_veil(0, Y_VIEW, FB_W, H_VIEW, FL_BG);    /* (the plant faint: the picture leads) */
+    fb_rect(0, Y_VIEW, FB_W, H_VIEW, FL_BG);
     /* the head as every section's (rc6, the designer's R1, the owner's pick): the rhythm's name white at the left, the
      * drum at the right; under it its place as a counter "‹ 1/27 ›" with the pager's arrows, then its TIME SIG, bars and
      * tempo. The name blinks while it waits for the bar line; a dot after it: the user's KIT or SWING */
@@ -161,9 +160,9 @@ static void draw_drum(void)
     if (!wait || (cu.now / 250u) & 1u)
         draw_head(y->name);
     else
-        draw_icon(234, HEAD_Y + 14, SCR_DRUM, C_ACC(1));
+        ;
     if (dm_tweaked(r))
-        fb_rect(6 + fb_text_w(&CF_FONT_UI, y->name, 2) + 3, HEAD_Y + 14, 4, 4, C_ACC(0));
+        fb_rect(X_L + fb_text_w(&CF_FONT_UI, y->name, 2) + 4, HEAD_Y + 14, 4, 4, C_ACC(0));
     {
         int x = 17;                              /* (the designer's R1: 4 px clear of each arrow) */
         kint(t, (int)p + 1, "/");
@@ -184,7 +183,7 @@ static void draw_drum(void)
     kint(a, y->bpm, 0);                          /* (the tempo its style lives at: shown, TEMPO stays the user's) */
     str_cpy(t + str_len(t), a, sizeof t - str_len(t));
     str_cpy(t + str_len(t), " BPM", sizeof t - str_len(t));
-    fb_text_halo(&CF_FONT_UI, cv_head_x, HEAD_LINE, t, C_ACC(1), FL_BG, 1);
+    fb_text(&CF_FONT_UI, cv_head_x, HEAD_LINE, t, C_SEC(1), 1);
     draw_view(view_drum);
     draw_chip_text_c(Y_VIEW + H_VIEW - 14, "[EDIT] new pattern  [OCT+] copy", FL_INK3);   /* (rc5: the page's main use, on
                                                   * it; the owner on rc4: "потерялась функция чтобы вставить барабаны из

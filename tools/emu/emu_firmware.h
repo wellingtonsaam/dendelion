@@ -157,8 +157,8 @@ static void cf_fx_chain(int32_t *l, int32_t *r, uint32_t n);
 #define ST_ASYNC 1
 #include "../../firmware/src/storage.c"
 #include "../../firmware/src/cr_bank.c"               /* upreset.c (the flash file), the pools per engine */
-#include "../../firmware/src/flora/flora_canvas.c"
-#include "../../firmware/src/flora/flora.c"
+#include "../../firmware/src/flora/flora.h"
+#include "../../firmware/src/flora/flora_pal.h"
 /* Keep autosave progressing during long draws too; no full UI reentry. */
 #ifndef CF_PUMP
 #define CF_PUMP() do { cf_ui_pump(); st_async_poll(); } while (0)

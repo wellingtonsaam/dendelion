@@ -398,11 +398,6 @@ static void ui_knob_info(int k, cf_knob_t *o)
             break;
         case GLO_DISPLAY: /* Display */
             if (k == 0) { kfmt(o->name, 12, "COLOR"); kfmt(o->val, 14, CF_THEMES[cs.accent % CF_NTHEMES].name); }
-            if (k == 1) {
-                static const char *const BD[FL_NBD] = {"Scene", "Ripples", "None"};
-                kfmt(o->name, 12, "BACKDROP");
-                kfmt(o->val, 14, BD[cs.backdrop % FL_NBD]);
-            }
             if (k == 2) { kfmt(o->name, 12, "BOOT SND"); kfmt(o->val, 14, cs.boot_sound ? "On" : "Off"); }
             break;
         case GLO_MIDI: /* MIDI: out on or off, the clock in (the channels: their own page, four of them since the sequencer's
@@ -428,10 +423,10 @@ static void ui_knob_info(int k, cf_knob_t *o)
             }
             break;
         case GLO_CHANNELS: /* Channels */
-            if (k == 0) { kfmt(o->name, 12, "CHORD CH"); kint(o->val, cs.ch_chord + 1, 0); }
-            if (k == 1) { kfmt(o->name, 12, "BASS CH"); kint(o->val, cs.ch_bass + 1, 0); }
-            if (k == 2) { kfmt(o->name, 12, "LAYER CH"); kint(o->val, cs.ch_layer + 1, 0); }
-            if (k == 3) { kfmt(o->name, 12, "DRUMS CH"); kint(o->val, cs.ch_drums + 1, 0); }
+            if (k == 0) { kfmt(o->name, 12, "CHORD"); kint(o->val, cs.ch_chord + 1, 0); }
+            if (k == 1) { kfmt(o->name, 12, "BASS"); kint(o->val, cs.ch_bass + 1, 0); }
+            if (k == 2) { kfmt(o->name, 12, "LAYER"); kint(o->val, cs.ch_layer + 1, 0); }
+            if (k == 3) { kfmt(o->name, 12, "DRUMS"); kint(o->val, cs.ch_drums + 1, 0); }
             break;
         case GLO_RESET: /* Reset: K4 the first step */
             if (k == 3) {
@@ -639,8 +634,6 @@ static void ui_knob_turn(int k, int d)
         case GLO_DISPLAY:
             if (k == 0)
                 cs.accent = (uint8_t)wrapi(cs.accent + d, CF_NTHEMES);
-            if (k == 1)
-                cs.backdrop = (uint8_t)wrapi(cs.backdrop + d, FL_NBD);
             if (k == 2) {
                 cs.boot_sound = (uint8_t)(d > 0);
                 if (cs.boot_sound)
@@ -1874,84 +1867,7 @@ static void cf_glide_migrate(void)
 }
 
 /* ------------------------------------------------------------ the plant --- */
-static uint32_t cu_last_serial;
-static uint8_t cu_last_onset, cu_last_arp, cu_last_src;
-/* a sequencer chord's flower quality from its pitch classes over the root (the keys' come from their type) */
-static uint8_t cf_fl_quality(uint32_t mask, int single)
-{
-    if (single)
-        return FL_Q_SINGLE;
-    if (mask & 1u << 4)
-        return (mask & 1u << 8) && !(mask & 1u << 7) ? FL_Q_AUG : FL_Q_MAJOR;
-    if (mask & 1u << 3)
-        return (mask & 1u << 6) && !(mask & 1u << 7) ? FL_Q_DIM : FL_Q_MINOR;
-    return mask & 1u << 5 ? FL_Q_SUS4 : mask & 1u << 2 ? FL_Q_SUS2 : FL_Q_MAJOR;
-}
-static void cf_feed_plant(uint32_t dt)
-{
-    const cf_chord_out_t *o = &cf_sn.out;
-    uint32_t i, lvl = 0, src, ser;
-    /* the Top algorithms grow a plant, the Side ones a coral coloured by the key */
-    flora_set_species(&flo, cs.chord.algo >= CF_ALG_SIDE ? FL_SP_CORAL : FL_SP_PLANT);
-    flora_set_key(&flo, cs.chord.tonic);
-    flo.backdrop = cs.backdrop;
-    /* what the flower shows: the keys' chord while they sound, else the sequencer's CHORDS track's while it plays,
-     * as if played by hand (0.5, the owner: "то, что играется в секвенсоре я бы хотел, чтобы на главной
-     * отображалось на цветочке"), else nothing */
-    src = o->sounding && o->n ? 1u : cf_sn.sq_on && cf_sn.sq_dn ? 2u : 0u;
-    ser = src == 2u ? cf_sn.sq_dser : o->serial;
-    if (src != cu_last_src || ser != cu_last_serial) {
-        fl_chord_t c;
-        int strike = src == 2u && (ser != cu_last_serial || cu_last_src != 2u);
-        cu_last_src = (uint8_t)src;
-        cu_last_serial = ser;
-        if (src == 1u) {
-            static const uint8_t QT[CF_NTYPES] = {FL_Q_SINGLE, FL_Q_MAJOR, FL_Q_MINOR, FL_Q_DIM, FL_Q_AUG,
-                                                   FL_Q_SUS2, FL_Q_SUS4, FL_Q_MAJOR};
-            c.n = (uint8_t)(o->n > 8 ? 8 : o->n);
-            for (i = 0; i < c.n; i++)
-                c.note[i] = o->note[i];
-            c.root = o->root_pc;
-            c.quality = o->single ? FL_Q_SINGLE : QT[o->type < CF_NTYPES ? o->type : 1];
-            c.bass = (int8_t)(cf_sn.nb ? cf_sn.bass[cf_sn.nb - 1] : -1);
-            flora_set_chord(&flo, &c);
-        } else if (src == 2u) {
-            c.n = cf_sn.sq_dn;
-            for (i = 0; i < c.n; i++)
-                c.note[i] = cf_sn.sq_dnote[i];
-            c.root = (uint8_t)(cf_sn.sq_droot % 12u);
-            c.quality = cf_fl_quality(cf_sn.sq_dmask, cf_sn.sq_dsingle);
-            c.bass = (int8_t)(cf_sn.sq_bn ? cf_sn.sq_bass[cf_sn.sq_bn - 1] : -1);
-            flora_set_chord(&flo, &c);
-            if (strike)                          /* (each chord the sequencer strikes sparkles, as the keys' onset) */
-                for (i = 0; i < c.n; i++)
-                    flora_note_on(&flo, c.note[i], cs.vel);
-        } else {
-            c.n = 0;
-            flora_set_chord(&flo, &c);
-        }
-    }
-    if (cf_sn.onset != cu_last_onset) {
-        cu_last_onset = cf_sn.onset;
-        if (!cf_sn.arp_on)                       /* (the arpeggiator: a pulse a note, below) */
-            for (i = 0; i < cf_sn.n; i++)
-                flora_note_on(&flo, cf_sn.note[i], cs.vel);
-    }
-    if (cf_sn.arp_steps != cu_last_arp) {        /* each note the arpeggiator plays sparkles out of its branch */
-        cu_last_arp = cf_sn.arp_steps;
-        if (cf_sn.arp_on)
-            flora_note_on(&flo, cf_sn.arp_note, cs.vel);
-    }
-    for (i = 0; i < NVOICE; i++) {               /* loudness: the chord part's strongest voice */
-        int32_t e = trk[CF_PART_CHORD].v[i].active ? trk[CF_PART_CHORD].v[i].env_out : 0;
-        if (e < 0)
-            e = -e;
-        if ((uint32_t)e > lvl)
-            lvl = (uint32_t)e;
-    }
-    flora_set_level(&flo, (uint16_t)(lvl > 32767u ? 65535u : lvl * 2u));
-    flora_tick(&flo, dt);
-}
+/* (CoralFlower fed its plant here; dendelion draws the chord on HOME instead) */
 
 /* the sound editor's part (fm6_store.c: a DX7 voice received goes there), -1 when it is not open */
 static int cf_editing_part(void) { return cu.scr == SCR_EDIT ? (int)cu.edit_part : -1; }
@@ -2019,8 +1935,6 @@ static void cf_ui_init(void)
     cf_click_sound = cs.click;
     cf_send_config();
     cf_send_metro();
-    if (!flo.nseg)
-        flora_init(&flo, 0xC0A1F10Eu, FLW / 2, FLH + 1);   /* (the stem comes up from the bottom edge) */
     cu.idle_ms = 0x7FFFFFFF;                     /* (the intro runs until the first touch) */
     fb_full = 1;                                 /* (main.c cleared the panel after the splash) */
     cu.last_ms = fm1_ms;
@@ -2042,7 +1956,6 @@ static void cf_ui_frame(void)                    /* ui_leds: the snapshot, the p
     cu.idle_ms += dt;
     cu.frames++;
     cf_snapshot();
-    cf_feed_plant(dt);
     cf_leds();
     if (cu.pop && (int32_t)(cu.now - cu.pop_until) > 0)
         cu.pop = POP_NONE;

@@ -1,31 +1,27 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * CoralFlower: the power-on splash. A seed sprouts and opens into a flower (a coral with the Side algorithms), the
- * name grows in under it. Played by main.c while it boots (IRQs still off: a busy-wait clock, the panel by polled DMA). SAFE MODE
+ * CoralFlower: the power-on splash. The name comes in while the ring fills. Played by main.c while it boots (IRQs still off: a busy-wait clock, the panel by polled DMA). SAFE MODE
  * shows its notice instead. Included after cf_screens.c. */
 
 #define CF_SPLASH_MS 1400u
 
 static void cf_splash_frame(uint32_t t)
 {
-    static const char *const NAME = "CoralFlower";
-    int i, n = (int)str_len(NAME), shown, x;
-    flora_render(&flo, &fl_cv);
+    static const char *const NAME = "dendelion";
+    int i, n = (int)str_len(NAME), shown = t < 150u ? 0 : 1 + (int)((t - 150u) / 60u), x;
     fb_fill(FL_BG);
-    fb_blit2x(0, 20, fl_px, FLW, FLH);
-    /* the name: letter by letter from 500 ms, each one brightening through the ramp (shown: how many letters are in) */
-    shown = t < 500u ? 0 : 1 + (int)((t - 500u) / 50u);
+    draw_ring(4, 0, (int)(t * 1024u / CF_SPLASH_MS), C_ACC(1));
     x = 120 - fb_text_w(&CF_FONT_UI, NAME, 2) / 2;
-    for (i = 0; i < n; i++) {
-        char ch[2];
+    for (i = 0; i < n; i++) {                    /* letter by letter, each one brightening */
+        char ch[2] = {NAME[i], 0};
         int age = shown - 1 - i;                  /* (-1: not in yet) */
-        ch[0] = NAME[i];
-        ch[1] = 0;
         if (age >= 0)
-            fb_text(&CF_FONT_UI, x, 180, ch, age > 3 ? FL_INK : age > 1 ? C_ACC(0) : C_ACC(2), 2);
+            fb_text(&CF_FONT_UI, x, 92, ch, age > 3 ? FL_INK : age > 1 ? C_ACC(1) : C_ACC(2), 2);
         x += fb_text_w(&CF_FONT_UI, ch, 2);
     }
-    if (t > 900u)
+    if (t > 700u) {
+        fb_text_c(&CF_FONT_UI, 120, 124, "made from CoralFlower", FL_INK2, 1);
         fb_text_c(&CF_FONT_UI, 120, 212, FELUCCA_VERSION, FL_INK3, 1);
+    }
 }
 
 /* main.c's splash (IRQs off): the first picture only, the scene before the seed sprouts; the UI's first frames grow it
@@ -44,11 +40,6 @@ static void cf_splash(void)
         cf_present();
         return;
     }
-    flora_init(&flo, 0x5EED1u, FLW / 2, FLH + 1);
-    flo.bloom = FL_R_ROSE + 1u;                  /* the intro's flower is pink, whatever the key */
-    flora_set_key(&flo, cs.chord.tonic);
-    flo.backdrop = cs.backdrop;
-    flora_set_species(&flo, cs.chord.algo >= CF_ALG_SIDE ? FL_SP_CORAL : FL_SP_PLANT);
     cf_splash_frame(0);                          /* (nothing has grown yet: the scene alone) */
     cf_present();
 }
@@ -59,11 +50,9 @@ static uint8_t cf_intro_on = 1;
 static uint32_t cf_intro_t;
 static int cf_intro_draw(uint32_t dt)
 {
-    static const fl_chord_t SEED = {4, {60, 64, 67, 74}, 0, FL_Q_MAJOR, 48};
     if (!cf_intro_on)
         return 0;
     if (!cf_intro_t) {
-        flora_set_chord(&flo, &SEED);
         if (cs.boot_sound && !cr_safe)
             cf_boot_go = 1;                      /* (the bells strum a wide chord as the flower opens; cf_fx.c) */
     }
@@ -72,11 +61,9 @@ static int cf_intro_draw(uint32_t dt)
     cf_intro_t += dt ? (dt > 40u ? 40u : dt) : 1u;
     if (cf_intro_t >= CF_SPLASH_MS || cu.idle_ms < cf_intro_t / 2u) {
         cf_intro_on = 0;
-        flo.bloom = 0;                           /* from the first chord on, the colours follow the root */
         fb_full = 1;
         return 0;
     }
-    flora_set_level(&flo, (uint16_t)(cf_intro_t < 700u ? cf_intro_t * 40u : 28000u));
     cf_splash_frame(cf_intro_t);
     cf_present();
     return 1;

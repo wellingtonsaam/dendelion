@@ -1,3 +1,12 @@
+# dendelion
+
+A fork of [CoralFlower](https://github.com/FicusFicusov/CoralFlower) for the M-VAVE FM-1 with other screens: the same
+sound, keys, buttons and sequencer, drawn in the P3 look (black ground, smooth type, each knob in its colour, a time ring
+round the edge) at the panel's own 240 x 240. The plant is gone: HOME shows the chord and its notes. It is experimental
+and has not been tried on a unit yet. What follows is CoralFlower's own text.
+
+---
+
 # CoralFlower
 
 **Your M-VAVE FM-1, made for chords.** CoralFlower is free firmware for the FM-1. Press a chord key, and every note

@@ -200,8 +200,8 @@ static void cf_flash_input(void);
 #include "storage.c"
 #endif
 #include "cr_bank.c"             /* upreset.c (32 user sounds, fm6_bank.c), the pools per engine */
-#include "flora/flora_canvas.c"
-#include "flora/flora.c"
+#include "flora/flora.h"          /* (dendelion has no plant: its palette and the settings' names stay) */
+#include "flora/flora_pal.h"
 /* Keep autosave progressing during long draws too; no full UI reentry. */
 #define CF_PUMP() do { cf_ui_pump(); st_async_poll(); } while (0)
 static void cf_ui_pump(void);
