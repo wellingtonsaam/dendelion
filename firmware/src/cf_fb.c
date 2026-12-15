@@ -73,7 +73,7 @@ static void fb_palette(const uint32_t *rgb, uint32_t n)
 /* the palette entry of ink c over colour b at level lv (1: a third, 2: two thirds) */
 static uint8_t fb_mix(uint8_t b, uint8_t c, uint32_t lv)
 {
-    uint32_t key = 0x40000u | lv << 16 | (uint32_t)b << 8 | c, k = FB_BASE + (key * 2654435761u >> 24) % (FB_PAL - FB_BASE), i;
+    uint32_t key = (4u | lv) << 16 | (uint32_t)b << 8 | c, k = FB_BASE + (key * 2654435761u >> 24) % (FB_PAL - FB_BASE), i;
     if (b == c)
         return c;
     for (i = 0; i < FB_PAL - FB_BASE; i++) {
