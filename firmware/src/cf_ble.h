@@ -41,7 +41,7 @@ static uint32_t cf_ble_passkey(void);
 #if CF_BLE
 static int cf_ble_quiet(void); /* parent: no sounding voices, recording/playback or other flash operation */
 #define BLE_API static
-#define BLE_DEVICE_NAME "CoralFlower"
+#define BLE_DEVICE_NAME "dendelion"
 #define BLE_CENTRAL 1
 #define FELUCCA_BLE_BOND 1
 /* 0.8: MIDI only over an encrypted link. A phone or a Mac then pairs on its first connection, keeps the FM-1 as a

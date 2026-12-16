@@ -20,7 +20,7 @@ OUT=$2
 shift 2
 cc "$@" -O2 -g -w -std=gnu11 -Itools/emu/web/compat -Ibuild/gen -Ifirmware/src -DEMU_WEB \
    "-DCF_EVENT_DIAG=${CF_EVENT_DIAG:-0}" \
-   '-DFELUCCA_VERSION="CoralFlower dev"' -o build/host/cf_headless tools/emu/web/emu_web.c tools/emu/cf_headless.c
+   '-DFELUCCA_VERSION="dendelion dev"' -o build/host/cf_headless tools/emu/web/emu_web.c tools/emu/cf_headless.c
 build/host/cf_headless "$SCRIPT" "$OUT"
 python3 - "$OUT" <<'PY' 2>/dev/null || true
 import sys, glob

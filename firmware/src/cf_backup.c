@@ -5,7 +5,7 @@
  * which firmware runs (an update of CoralFlower over CoralFlower is allowed by it), LIST / GET make the backup, PUT
  * restores it, RESTART loads what was restored.
  *
- *   1 INFO      "CoralFlower <version>", no editor (0 engines), tags 42 01 03 (backup read + restore), 43 01 02 (RESTART)
+ *   1 INFO      "dendelion <version>", no editor (0 engines), tags 42 01 03 (backup read + restore), 43 01 02 (RESTART)
  *   65 LIST     1, rc, count, per object: id, size u32, crc u32 (CRC-32 zlib of the bytes GET returns)
  *   66 GET      id, offset u32, count (<= 256) -> id, rc, offset u32, count, pack7 data
  *   67 PUT      0 begin (id, size u32, crc u32) / 1 data (id, offset u32, pack7) / 2 commit (id) / 3 abort (id)
@@ -746,7 +746,7 @@ static int crb_handle(const uint8_t *f, uint32_t n)
     crb_n = from;
     switch (cmd) {
     case CRB_INFO: {                                 /* Felucca's INFO layout, no editor: 0 engines, 0 tracks */
-        const char *v = FELUCCA_VERSION;             /* ("CoralFlower X.Y": the installers tell CoralFlower by it) */
+        const char *v = FELUCCA_VERSION;             /* ("dendelion X.Y": the installers tell it by this) */
         uint32_t i;
         if (na)
             return 0;

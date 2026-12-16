@@ -24,22 +24,17 @@ CC=${CC:-clang}
 OUT=build/host
 OBJ=build/host/emu_obj
 mkdir -p "$OUT" "$OBJ" build/emu
-# the version the firmware shows, the same rule as tools/emu/web/build_web.sh: CR_VERSION=X.Y ("CoralFlower X.Y"), else
-# the newest release in web/releases.json, else firmware/src/coralflower.c's FELUCCA_VERSION
+# the version the firmware shows, the same rule as tools/emu/web/build_web.sh: CR_VERSION=X.Y ("dendelion X.Y"), else
+# firmware/src/coralflower.c's FELUCCA_VERSION (web/releases.json lists CoralFlower's releases, not dendelion's)
 if [ -n "${CR_VERSION:-}" ]; then
     case "$CR_VERSION" in
-        CoralFlower*) VER=$CR_VERSION ;;
-        *) VER="CoralFlower $(printf %s "$CR_VERSION" | tr A-Z a-z)" ;;
+        dendelion*) VER=$CR_VERSION ;;
+        *) VER="dendelion $(printf %s "$CR_VERSION" | tr A-Z a-z)" ;;
     esac
 else
-    REL=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' web/releases.json 2>/dev/null | head -1)
-    if [ -n "$REL" ]; then
-        VER="CoralFlower $REL"
-    else
-        VER=$(sed -n 's/^#define FELUCCA_VERSION "\(.*\)".*/\1/p' firmware/src/coralflower.c | head -1)
-    fi
+    VER=$(sed -n 's/^#define FELUCCA_VERSION "\(.*\)".*/\1/p' firmware/src/coralflower.c | head -1)
 fi
-[ -n "$VER" ] || { echo "build.sh: no version (web/releases.json, firmware/src/coralflower.c)"; exit 1; }
+[ -n "$VER" ] || { echo "build.sh: no version (firmware/src/coralflower.c)"; exit 1; }
 # The five units side by side, each through tests/hostcc.sh: compiled again only when its command (the version and
 # every flag are in it) or a file it was compiled from has changed (hashes, not dates; build/gen's headers and the
 # system's are among them); their diagnostics in the order below. HOSTCC_FORCE=1: everything again.

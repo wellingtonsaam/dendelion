@@ -351,7 +351,7 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
 /* the device's strings: 1 the maker, 2 the product (the MIDI port's name: tools/fm1_install.py and web/fm1ota.js
  * match "FM-1"; 16 characters at most: usb_str), 3 the recording device, 4..5 its stereo channel names (4..9 in legacy builds)
  * (usb_audio_desc.h). Built from ASCII into usb_str on request (one control transfer at a time) */
-static const char *const USB_STRS[] = {0, "CoralFlower", "CoralFlower FM-1", "CoralFlower In",
+static const char *const USB_STRS[] = {0, "dendelion", "dendelion FM-1", "dendelion In",
                                        "Master L", "Master R"
 #if !FELUCCA_UAC || UA_CAP_CHANNELS != 2u
                                        , "Chord L", "Chord R", "Bass L", "Bass R"

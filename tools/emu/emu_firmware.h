@@ -150,7 +150,7 @@ static void cf_fx_chain(int32_t *l, int32_t *r, uint32_t n);
 #define CV_ROWS 120u                                  /* gfx.c's canvas: CoralFlower's framebuffer (cf_fb.c) */
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "CoralFlower EMU"
+#define FELUCCA_VERSION "dendelion EMU"
 #endif
 #include "../../firmware/src/gfx.c"
 #include "../../firmware/src/panel.c"

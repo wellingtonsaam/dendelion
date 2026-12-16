@@ -2,8 +2,14 @@
 
 A fork of [CoralFlower](https://github.com/FicusFicusov/CoralFlower) for the M-VAVE FM-1 with other screens: the same
 sound, keys, buttons and sequencer, drawn in the P3 look (black ground, smooth type, each knob in its colour, a time ring
-round the edge) at the panel's own 240 x 240. The plant is gone: HOME shows the chord and its notes. It is experimental
-and has not been tried on a unit yet. What follows is CoralFlower's own text.
+round the edge) at the panel's own 240 x 240. The plant is gone: HOME shows the chord and its notes. It is experimental.
+
+The firmware calls itself `dendelion`: on the power-on screen, over USB (`dendelion FM-1`) and Bluetooth, and in its
+files (`./build.sh --release X.Y` makes `build/release-X.Y/dendelion-X.Y.fwsc`). The package identity is still
+`FM-1_930`, and sounds, settings and patterns stay where CoralFlower keeps them. Install it with
+`tools/fm1_install.py`: CoralFlower's own web installer does not know dendelion and refuses to install over it.
+
+What follows is CoralFlower's own text.
 
 ---
 

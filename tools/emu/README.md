@@ -24,7 +24,7 @@ the browser's unit, so the same input at the same millisecond gives the same sam
 grammar: `wait`, `key` / `keyq`, `btn`, `hold`, `turn`, `clock`, `midi`, `shot`, `dump`, `wav on|off`. `CF_BOOT_MS`
 (default 1600) runs before the script (0: the script sees the intro); `CF_FLASH=PATH` reads a flash image before
 power-on and writes it back after the script, so a second run sees what the first one saved. `cf_headless.sh`
-builds it each time, as "CoralFlower dev" (a few seconds).
+builds it each time, as "dendelion dev" (a few seconds).
 
 ## Browser build
 

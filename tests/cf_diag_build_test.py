@@ -8,10 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import check, diagnostic_define
 
 with patch.dict(os.environ, {}, clear=True):
-    assert diagnostic_define("CoralFlower 0.7.2") == "-DCF_EVENT_DIAG=0"
+    assert diagnostic_define("dendelion 0.7.2") == "-DCF_EVENT_DIAG=0"
     os.environ["CF_EVENT_DIAG"] = "1"
-    assert diagnostic_define("CoralFlower 0.7.2-rc6") == "-DCF_EVENT_DIAG=1"
-    for version in ("CoralFlower 0.7.2", "CoralFlower 0.7.2-beta"):
+    assert diagnostic_define("dendelion 0.7.2-rc6") == "-DCF_EVENT_DIAG=1"
+    for version in ("dendelion 0.7.2", "dendelion 0.7.2-beta"):
         try:
             diagnostic_define(version)
         except SystemExit as e:

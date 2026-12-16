@@ -230,7 +230,7 @@ def classify_firmware(identity, info):
         return "refuse", "unknown", f"an unknown firmware ({identity})"
     if m[3] == "930" and not v:                       # CoralFlower's own identity, no INFO: an early CoralFlower build
         return "allow", "coralflower", CF_EARLY       # (any other 9xx without INFO stays refused below)
-    if re.match(r"coralflower\b", v, re.I):           # an update of CoralFlower
+    if re.match(r"(coralflower|dendelion)\b", v, re.I):   # CoralFlower, or dendelion (its fork, the same data)
         return "allow", "coralflower", v
     if re.match(r"choralroot\b", v, re.I):
         return "allow", "choralroot", v
@@ -1072,7 +1072,7 @@ def object_names(ids):                                 # each name once (the seq
 def family(firmware):
     """the backup family (web/fm1backup.js backupFamily): CoralFlower answers ChoralRoot's protocol and objects"""
     f = (firmware or "").lower()
-    if f.startswith("coralflower"):
+    if f.startswith(("coralflower", "dendelion")):    # (dendelion: CoralFlower's protocol and objects)
         return "coralflower"
     return "choralroot" if f.startswith("choralroot") else "felucca" if f.startswith("felucca") else "other"
 
@@ -1307,7 +1307,7 @@ def restore(bl, f, progress=lambda done, total: None, busy=lambda: None):
 
 
 def backup_name(firmware):
-    fam = family(firmware)
+    fam = "dendelion" if (firmware or "").lower().startswith("dendelion") else family(firmware)
     return f"{'fm1' if fam == 'other' else fam}-backup-{time.strftime('%Y%m%d')}.json"
 
 

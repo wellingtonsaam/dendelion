@@ -821,7 +821,7 @@ async function readBack(up) {                    // -> the INFO version of what 
 }
 function finishInstall(runs) {
   unit = null; unitAsked = false; $("unit").hidden = true;
-  $("done-line").textContent = !runs ? t("dnPlain") : /^coralflower\b/i.test(runs) ? tv("dnRuns", { name: runs }) : tv("dnOther", { name: runs });
+  $("done-line").textContent = !runs ? t("dnPlain") : /^(coralflower|dendelion)\b/i.test(runs) ? tv("dnRuns", { name: runs }) : tv("dnOther", { name: runs });
   $("done").hidden = false;
 }
 $("go").addEventListener("click", async () => {

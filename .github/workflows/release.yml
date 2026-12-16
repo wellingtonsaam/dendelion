@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Build the CoralFlower package (after ChoralRoot FM-1's release.yml).
-#   workflow_dispatch (version)  -> build only; the package is a workflow artifact (coralflower-X.Y): a candidate to
+# Build the dendelion package (after ChoralRoot FM-1's release.yml).
+#   workflow_dispatch (version)  -> build only; the package is a workflow artifact (dendelion-X.Y): a candidate to
 #                                   test on a unit (the web installer's "Choose a .fwsc file")
 #   provenance_preview          -> also rebuild/attest through fm1-build@v1; a branch never publishes
 #   push of a stable tag vX.Y    -> verify two source builds agree, attest/release, then add notes and licences
@@ -141,14 +141,14 @@ jobs:
           ulimit -n 8192 || true          # the JieLi linker opens many files (the toolchain's README)
           ./build.sh --release "$VERSION"
           rel="build/release-$VERSION"
-          for f in "coralflower-$VERSION.fwsc" "coralflower-$VERSION-app.bin" SHA256SUMS LICENSE LICENSING.md; do
+          for f in "dendelion-$VERSION.fwsc" "dendelion-$VERSION-app.bin" SHA256SUMS LICENSE LICENSING.md; do
             if [ ! -s "$rel/$f" ]; then
               echo "::error::$rel/$f is missing"
               exit 1
             fi
           done
           (cd "$rel" && sha256sum -c SHA256SUMS && zip -q -r LICENSES.zip LICENSES)
-          echo "sha256=$(sha256sum "$rel/coralflower-$VERSION.fwsc" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$rel/dendelion-$VERSION.fwsc" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           ls -l "$rel"
 
       - name: Check the production manifest and the reviewed Hub workflow
@@ -174,7 +174,7 @@ jobs:
               matches = [r for r in releases if r['version'] == version]
               assert len(matches) == 1, 'stable release needs exactly one installer entry'
               entry = matches[0]
-              package = f'coralflower-{version}.fwsc'
+              package = f'dendelion-{version}.fwsc'
               assert entry['tag'] == f'v{version}' and entry['pkg'] == package, 'installer identity differs'
               actual = hashlib.sha256((Path(f'build/release-{version}') / package).read_bytes()).hexdigest()
               assert actual == entry['sha256'], 'package differs from the reviewed installer SHA256'
@@ -184,7 +184,7 @@ jobs:
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: coralflower-${{ env.VERSION }}
+          name: dendelion-${{ env.VERSION }}
           path: build/release-${{ env.VERSION }}/
           if-no-files-found: error
 
@@ -192,7 +192,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: coralflower-target-${{ env.VERSION }}
+          name: dendelion-target-${{ env.VERSION }}
           path: |
             build/coralflower.dis
             build/coralflower.ram.dis
@@ -219,12 +219,12 @@ jobs:
         export AC79_SDK="$PWD/tools/sdk" CF_EVENT_DIAG=0
         ulimit -n 8192 || true
         ./build.sh --release '${{ needs.build.outputs.version }}'
-      packages: build/release-${{ needs.build.outputs.version }}/coralflower-${{ needs.build.outputs.version }}.fwsc
+      packages: build/release-${{ needs.build.outputs.version }}/dendelion-${{ needs.build.outputs.version }}.fwsc
       test: |
         set -euo pipefail
         # This runs inside the shared workflow BEFORE it attests or publishes.
         # Its Python/toolchain environment must reproduce the checked package.
-        echo '${{ needs.build.outputs.sha256 }}  build/release-${{ needs.build.outputs.version }}/coralflower-${{ needs.build.outputs.version }}.fwsc' | sha256sum -c -
+        echo '${{ needs.build.outputs.sha256 }}  build/release-${{ needs.build.outputs.version }}/dendelion-${{ needs.build.outputs.version }}.fwsc' | sha256sum -c -
       tests-block: true
 
   release:
@@ -251,7 +251,7 @@ jobs:
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: coralflower-${{ needs.build.outputs.version }}
+          name: dendelion-${{ needs.build.outputs.version }}
           path: release
 
       - name: Collect the release assets
@@ -260,13 +260,13 @@ jobs:
           mkdir assets
           # fm1-build already uploaded the attested .fwsc. Never replace it.
           # SHA256SUMS here uses downloadable basenames and also covers the app.
-          for f in "coralflower-$VERSION-app.bin" SHA256SUMS LICENSE LICENSING.md LICENSES.zip; do
+          for f in "dendelion-$VERSION-app.bin" SHA256SUMS LICENSE LICENSING.md LICENSES.zip; do
             cp "release/$f" assets/
           done
           # Shared v1 initially creates full releases, so RC tags use only the
           # ordinary publisher below, with prerelease=true from the outset.
           if [[ "$VERSION" = *-* ]]; then
-            cp "release/coralflower-$VERSION.fwsc" assets/
+            cp "release/dendelion-$VERSION.fwsc" assets/
           fi
           ls -l assets
 
@@ -276,9 +276,9 @@ jobs:
           {
             if [ -f "docs/releases/$VERSION.md" ]; then cat "docs/releases/$VERSION.md"; echo; echo "---"; echo; fi
             sed "s/@VERSION@/$VERSION/g" <<'EOT'
-          CoralFlower @VERSION@ for the M-VAVE FM-1 (package identity FM-1_930).
+          dendelion @VERSION@ for the M-VAVE FM-1 (package identity FM-1_930), a fork of CoralFlower: https://github.com/FicusFicusov/CoralFlower
 
-          Install it from your browser at https://ficusficusov.github.io/CoralFlower/ (Chrome or Edge on a computer, with the FM-1 connected by USB). You can also try CoralFlower in the browser first, with no install: https://ficusficusov.github.io/CoralFlower/play/
+          Install the package over USB with `python3 tools/fm1_install.py dendelion-@VERSION@.fwsc`, or with another FM-1 installer that takes a `.fwsc` file. CoralFlower's own web installer does not know dendelion and refuses to install over it.
 
           `SHA256SUMS` lists the package and the app. The package holds three JieLi AC79 SDK files (Apache-2.0); `LICENSE`, `LICENSING.md` and `LICENSES.zip` carry every licence. Installing firmware is at your own risk; the official M-VAVE firmware can always be reinstalled.
           EOT
@@ -288,7 +288,7 @@ jobs:
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}
-          name: CoralFlower ${{ needs.build.outputs.version }}
+          name: dendelion ${{ needs.build.outputs.version }}
           prerelease: ${{ contains(needs.build.outputs.version, '-') }}
           fail_on_unmatched_files: true
           files: assets/*

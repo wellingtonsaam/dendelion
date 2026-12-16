@@ -60,6 +60,7 @@ const GUARD_CASES = [                            // ChoralRoot's tests/install_t
   ["FM-1_910", "SOMETHING 3.0", "refuse", "unknown"], ["ota-FM-1_920", null, "loader", "loader"],
   ["FM-1_930", "CoralFlower 0.1", "allow", "coralflower"], ["FM-1_930", "CoralFlower 1.0-rc1", "allow", "coralflower"],
   ["FM-1_930", "CORALFLOWER 0.2", "allow", "coralflower"], ["FM-1_930", "CoralFlowerX 1", "refuse", "unknown"],
+  ["FM-1_930", "dendelion 0.1.0-p3look3", "allow", "coralflower"], ["FM-1_930", "dendelionX 1", "refuse", "unknown"],
   ["FM-1_930", null, "allow", "coralflower"], ["FM-1_930", "", "allow", "coralflower"],   // an early CoralFlower: no INFO
   ["FM-1_931", null, "refuse", "unknown"], ["FM-1_9300", null, "refuse", "unknown"], ["FM-1_929", null, "refuse", "unknown"],
   ["ota-FM-1_930", null, "loader", "loader"],
@@ -75,17 +76,18 @@ const GUARD_CASES = [                            // ChoralRoot's tests/install_t
   const py = spawnSync("python3", ["-c", [
     "import json, sys", `sys.path.insert(0, ${JSON.stringify(join(ROOT, "tools"))})`, "import fm1_install as I",
     "cases = json.loads(sys.argv[1])",
-    "print(json.dumps([list(I.classify_firmware(i, v)) for i, v in cases] + [[I.family(f) for f in ('CoralFlower 0.1', 'ChoralRoot 0.2', 'FELUCCA v1.0', 'x')]]))",
+    "print(json.dumps([list(I.classify_firmware(i, v)) for i, v in cases] + [[I.family(f) for f in ('CoralFlower 0.1', 'dendelion 0.1', 'ChoralRoot 0.2', 'FELUCCA v1.0', 'x')]]))",
   ].join("\n"), JSON.stringify(GUARD_CASES.map(([i, v]) => [i, v]))], { encoding: "utf8" });
   if (py.status !== 0 || !py.stdout) console.log(`fm1_install.py classify_firmware: skipped (python3: ${py.error ? py.error.message : py.stderr.trim().split("\n").pop()})`);
   else {
     const got = JSON.parse(py.stdout), fam = got.pop();
     const want = GUARD_CASES.map(([i, v]) => { const r = classifyFirmware(i, v); return [r.verdict, r.kind, r.name]; });
     ok(JSON.stringify(got) === JSON.stringify(want), "tools/fm1_install.py classify_firmware == fm1ota.js classifyFirmware (verdict, kind, name)");
-    ok(fam.join() === "coralflower,choralroot,felucca,other", "tools/fm1_install.py family: coralflower, choralroot, felucca, other");
+    ok(fam.join() === "coralflower,coralflower,choralroot,felucca,other", "tools/fm1_install.py family: coralflower, choralroot, felucca, other");
   }
-  ok(backupFamily("CoralFlower 0.1") === "coralflower" && backupFamily("ChoralRoot 0.21") === "choralroot" && backupFamily("FELUCCA v1.0") === "felucca" &&
-     backupFamily("MELODEE v1") === "other" && /^coralflower-backup-\d{8}\.json$/.test(backupFileName("CoralFlower 0.1")),
+  ok(backupFamily("CoralFlower 0.1") === "coralflower" && backupFamily("dendelion 0.1") === "coralflower" && backupFamily("ChoralRoot 0.21") === "choralroot" && backupFamily("FELUCCA v1.0") === "felucca" &&
+     backupFamily("MELODEE v1") === "other" && /^coralflower-backup-\d{8}\.json$/.test(backupFileName("CoralFlower 0.1")) &&
+     /^dendelion-backup-\d{8}\.json$/.test(backupFileName("dendelion 0.1")),
      "fm1backup.js backupFamily: coralflower (coralflower-backup-YYYYMMDD.json), the others as before");
 }
 

@@ -17,7 +17,7 @@ static int cf_ble_set(uint32_t mode) { bt_model.mode = mode; return 1; }
 static uint32_t cf_ble_mode(void) { return bt_model.mode; }
 static void cf_ble_status(char *out, uint32_t n)
 { if (bt_model_status) { cfbl_copy(out, bt_model_status, n); return; } cfbl_copy(out, !bt_model.running ? "Restart to enable Bluetooth" : bt_model.ready ? "Connected: MIDI IN + OUT" :
-    bt_model.mode == CF_BLE_VISIBLE ? "CoralFlower 1234" : "Choose DEVICE; hold SAVE", n); }
+    bt_model.mode == CF_BLE_VISIBLE ? "dendelion 1234" : "Choose DEVICE; hold SAVE", n); }
 static void cf_ble_scan(void) { bt_model.scan++; }
 static uint32_t cf_ble_device_count(void) { return bt_model.count; }
 static void cf_ble_device_name(uint32_t i, char *out, uint32_t n) { cfbl_copy(out, i ? "Keys Two" : "My MIDI Keys", n); }
