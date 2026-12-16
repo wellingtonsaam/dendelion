@@ -112,7 +112,7 @@ int main(int argc,char **argv) {
     if (argc<3) return 2;
     if (!strcmp(argv[1],"seed")) {
         web_boot(); pump(2000);
-        tap(EMU_B_GLO); turn(EMU_E_SELECT,1); turn(EMU_E_K1,1); turn(EMU_E_K2,1);
+        tap(EMU_B_GLO); turn(EMU_E_SELECT,GLO_MIDI); turn(EMU_E_K1,1); turn(EMU_E_K2,1);
         CHECK(cs.clock_in==1&&cfp_cfg.clock_in&&cs.midi_out,"panel selects CLOCK In and MIDI Out");
         tap(EMU_B_HOME); tempo(120); tap(EMU_B_SEQ); turn(EMU_E_SELECT,1); tap(EMU_B_SEQ);
         CHECK(cu.scr==SCR_DRUM,"panel selects rhythm page");
