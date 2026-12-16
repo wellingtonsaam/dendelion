@@ -61,6 +61,75 @@ static void glide_stays(const char *who)
     CHECK(t->p[P_GLIDE] == 0, "GLIDE off stays off");
 }
 
+/* a stage turned on ENV stays over PRESETS, the others are each sound's own; over a power-off too; GLO lets go */
+static int near_(uint32_t a, uint32_t b, uint32_t pct) { uint32_t d = a > b ? a - b : b - a; return d <= 20u || d * 100u <= b * pct; }
+static void tap_env_release(void) { cf_env_set_val(0, 3, 9000u); cf_edited(0); ui_env_touch(0, 3); }
+static void envelope_stays(void)
+{
+    static uint32_t own[256][4];
+    unsigned n = cf_snd_count(CF_PART_CHORD), i, k, off = 0;
+    uint32_t want, sus;
+    int lv = trk[0].p[P_LEVEL], rv = trk[0].p[P_REV]; cf_fx_t fx = cs.fx; cf_arp_t arp = cs.arp;
+    CHECK(n <= 256u && !ENV_HELD_ANY, "nothing held on a new unit");
+    for (i = 0; i < n; i++) {
+        turn(EMU_E_PRESETS, 1);
+        for (k = 0; k < 4; k++) own[i][k] = cf_env_val(0, (int)k);
+    }
+    tap(EMU_B_ENV); turn(EMU_E_K4, 12); turn(EMU_E_K4, -3); tap(EMU_B_HOME);
+    want = cf_env_val(0, 3);
+    CHECK(cs.env_held == 0x80u && cu_eh[0].v[3] == want, "ENV: RELEASE turned is held, alone");
+    for (i = 0; i < n; i++) {
+        turn(EMU_E_PRESETS, 1);
+        if (!near_(cf_env_val(0, 3), want, 25u)) { off++; fprintf(stderr, "  %s: release %u, held %u\n", cf_snd[0].name, (unsigned)cf_env_val(0, 3), (unsigned)want); }
+        for (k = 0; k < 3; k++) CHECK(cf_env_val(0, (int)k) == own[i][k], "the stages not turned: the sound's own");
+        CHECK(near_(cf_env_val(1, 3), want, 25u), "linked: the bass's release follows");
+        CHECK(trk[0].p[P_LEVEL] == lv && trk[0].p[P_REV] == rv && !memcmp(&cs.fx, &fx, sizeof fx) && !memcmp(&cs.arp, &arp, sizeof arp),
+              "level, sends, effects, arpeggio: not the sounds'");
+    }
+    CHECK(!off, "PRESETS: the held RELEASE stays on every sound");
+    CHECK(cu_eh[0].v[3] == want, "no drift round the row");
+    tap(EMU_B_ENV); turn(EMU_E_K3, -4); tap(EMU_B_HOME);
+    sus = cf_env_val(0, 2);
+    CHECK(cs.env_held == 0xC0u, "SUSTAIN too");
+    web_step(6000);
+    memset(cu_eh, 0, sizeof cu_eh); CHECK(cf_settings_load(), "the settings read back");
+    cf_snd_load_index(CF_PART_CHORD, cs.snd[0]); cfk_load(); cfk_take(CF_PART_CHORD, 0);   /* as at power-on */
+    CHECK(cs.env_held == 0xC0u && env_linked(), "held over a power-off");
+    for (i = 0; i < 12u; i++) {
+        turn(EMU_E_PRESETS, 1);
+        CHECK(near_(cf_env_val(0, 3), want, 25u) && near_(cf_env_val(0, 2), sus, 6u), ".. and still on the next sounds");
+    }
+    tap(EMU_B_GLO); turn(EMU_E_K3, -1); CHECK(!ENV_HELD_ANY && env_linked(), "GLO > Interface > ENVELOPE: Sound");
+    tap(EMU_B_HOME);
+    for (i = 0; i < n; i++) {
+        turn(EMU_E_PRESETS, 1);
+        for (k = 0; k < 4; k++) if (cf_env_val(0, (int)k) != own[(i + 12u) % n][k]) off++;
+    }
+    CHECK(!off, "let go: each sound's own again");
+    cs.env_held = 2; cs.env_link = 1; cfs_sanitize(&cs); CHECK(!ENV_HELD_ANY, "CoralFlower's backdrop holds nothing");
+    /* a pattern's own sound turned on the sequencer's pages: held there too */
+    {
+        uint8_t last = sqk.last;
+        sqk.last = 0;
+        CHECK(sq_cur_pat() == 0u, "pattern A: its sounds are heard");
+        tap_env_release();
+        want = cf_env_val(0, 3);
+        for (i = 0; i < 6u; i++) {
+            sq_snd_turn(0, 0, 1); sq_snd_poll();
+            CHECK(cfk_own[0] == (cfps.r[0][0].own ? 1u : 0u), "the pattern's own sound");
+            if (cfps.r[0][0].own) CHECK(near_(cf_env_val(0, 3), want, 25u), "a pattern's sound turned: the held RELEASE stays");
+        }
+        cfk_drop(1, 0); cfps_set(0, 0, 0); sqk.last = last; sq_snd_force = 1; sq_snd_poll();
+        ui_env_hold(0);
+    }
+    /* unlinked: the bass's own, over SELECT */
+    cs.env_link = 0; ui_env_hold(1); CHECK(cs.env_held == 0xF0u && cs.env_link == 0xF0u, "Held: the whole envelope, both parts");
+    want = cf_env_val(1, 3);
+    for (i = 0; i < cf_snd_count(CF_PART_BASS); i++) { turn(EMU_E_SELECT, 1); CHECK(near_(cf_env_val(1, 3), want, 25u), "SELECT: the bass's stays"); }
+    ui_env_hold(0); CHECK(!cs.env_link, "unlinked still"); cs.env_link = 1;
+    turn(EMU_E_PRESETS, 1);
+}
+
 int main(void)
 {
     static cf_set_t was;
@@ -68,6 +137,7 @@ int main(void)
     CHECK(!p3_on() && cs.chord.algo == CF_ALG_TOP_LOCK, "a new unit: CoralFlower, its own keys");
     coral_pages();
     glide_stays("CoralFlower: HOME");
+    envelope_stays();
 
     /* ---- the choice */
     tap(EMU_B_GLO);

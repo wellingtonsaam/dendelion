@@ -28,6 +28,11 @@ static void cf_edited(uint32_t part);
 static void cf_glide_migrate(void);
 static void ui_snd_heard(uint32_t part);
 static void ui_glide_put(int g);
+static void ui_env_take(uint32_t part);
+static void ui_env_put(uint32_t part);
+static void ui_env_touch(uint32_t part, int k);
+static void ui_env_hold(int on);
+#define ENV_HELD_ANY ((cs.env_held | cs.env_link) & 0xF0u)   /* a stage held: ui_env_touch */
 static void ui_snd_turn(uint32_t part, int d);
 static void cf_save_open(void);
 static void cf_save_name_init(void);
@@ -402,6 +407,7 @@ static void ui_knob_info(int k, cf_knob_t *o)
         case GLO_FACE: /* Interface: which, the keys' layout (each interface keeps its own) */
             if (k == 0) { kfmt(o->name, 12, "MODE"); kfmt(o->val, 14, p3_on() ? "P3 v2" : "Coral Flower"); }
             if (k == 1) { kfmt(o->name, 12, "KEYS"); kfmt(o->val, 14, ALG_NAME[cs.chord.algo % CF_NALGS]); }
+            if (k == 2) { kfmt(o->name, 12, "ENVELOPE"); kfmt(o->val, 14, ENV_HELD_ANY ? "Held" : "Sound"); }
             break;
         case GLO_OTG: /* independent USB port role and Bluetooth link */
             if (k == 0) {
@@ -558,6 +564,7 @@ static void ui_knob_turn(int k, int d)
         else if (cu.env_tgt == 0u)                   /* linked: the bass takes the chord's value */
             cf_env_set_val(CF_PART_BASS, k, cf_env_val(CF_PART_CHORD, k));
         cf_edited(cu.env_tgt == 2u ? 1u : 0u);
+        ui_env_touch(cu.env_tgt == 2u ? 1u : 0u, k);   /* (from now on it stays over PRESETS) */
         if (!cu.env_tgt)
             cf_edited(1u);
         break;
@@ -654,6 +661,8 @@ static void ui_knob_turn(int k, int d)
                 cs.chord.algo = (uint8_t)alg_step(cs.chord.algo, d);
                 cu.sel_btn = cs.chord.algo >= CF_ALG_SIDE ? 0u : sel_first();
                 cf_send_config();
+            } else if (k == 2) {
+                ui_env_hold(d > 0);
             }
             break;
         case GLO_OTG:
@@ -817,8 +826,8 @@ static void ui_select(int d)                     /* SELECT: the bass sound, or a
         cu.env_tgt = (uint8_t)wrapi(cu.env_tgt + d, 4);
         cv_turned(d);
         if (cu.env_tgt < 3u) {                   /* (the LAYER's page leaves the chord and bass linked or not) */
-            cs.env_link = (uint8_t)(cu.env_tgt == 0u);
-            if (cs.env_link)
+            cs.env_link = (uint8_t)((cs.env_link & 0xF0u) | (cu.env_tgt == 0u));
+            if (env_linked())
                 cf_env_follow(), cf_edited(1u);
         }
         cf_send_config();                        /* (the keys play the LAYER on its page) */
@@ -911,7 +920,7 @@ static void ui_ctx_from_track(uint32_t trk)
         cu_env_prev = cu.env_tgt;
         cu.env_tgt = 3;
     } else if (p != CF_PART_LAYER && cu.env_tgt == 3u) {
-        cu.env_tgt = cu_env_prev < 3u ? cu_env_prev : (cs.env_link ? 0u : 1u);
+        cu.env_tgt = cu_env_prev < 3u ? cu_env_prev : (env_linked() ? 0u : 1u);
     }
 }
 
@@ -1403,16 +1412,72 @@ static void ui_glide_put(int g)
     fm1_irq_on();
     cf_edited(CF_PART_CHORD);
 }
+/* .. and so is the envelope: a stage turned on ENV (ATTACK, DECAY, SUSTAIN, RELEASE) stays, as it is heard, over the
+ * sounds that come after; one never turned is each sound's own, so a pluck is still a pluck. Kept as what was asked
+ * for, not read back from the last sound: an engine gives the nearest it can, and that would drift from sound to
+ * sound. GLO > Interface > ENVELOPE: Held / Sound (the stages let go: the next sound brings its own). The bass's only
+ * matter unlinked: linked, it follows the chord's */
+static struct { uint32_t v[4]; uint8_t ok; } cu_eh[2];   /* chord, bass; ok: the stages whose v is known */
+static uint32_t ui_env_mask(uint32_t part)
+{
+    return part == CF_PART_CHORD ? cs.env_held >> 4 : part == CF_PART_BASS ? (uint32_t)cs.env_link >> 4 : 0u;
+}
+static void ui_env_touch(uint32_t part, int k)
+{
+    uint8_t *m = part == CF_PART_CHORD ? &cs.env_held : &cs.env_link;
+    if (part > CF_PART_BASS)
+        return;                                  /* (the LAYER's is its sound's) */
+    *m = (uint8_t)(*m | 0x10u << k);
+    cu_eh[part].v[k] = cf_env_val(part, k);
+    cu_eh[part].ok |= (uint8_t)(1u << k);
+}
+static void ui_env_hold(int on)
+{
+    int k;
+    if (!on) {
+        cs.env_held = 0;
+        cs.env_link &= 1u;
+        cu_eh[0].ok = cu_eh[1].ok = 0;
+    } else if (!ENV_HELD_ANY) {                  /* (the envelope heard now, whole) */
+        for (k = 0; k < 4; k++) {
+            ui_env_touch(CF_PART_CHORD, k);
+            if (!env_linked())
+                ui_env_touch(CF_PART_BASS, k);
+        }
+    }
+}
+/* before the sound changes: a held stage not known yet (after a power-on) is what is heard, the last sound's edit */
+static void ui_env_take(uint32_t part)
+{
+    uint32_t m = ui_env_mask(part);
+    int k;
+    for (k = 0; k < 4; k++)
+        if (m >> k & 1u && !(cu_eh[part].ok >> k & 1u))
+            ui_env_touch(part, k);
+}
+static void ui_env_put(uint32_t part)            /* .. and after it: onto the new one, as an edit of it */
+{
+    static const uint8_t ORD[4] = {0, 2, 1, 3};  /* (the sustain before the decay, which is timed down to it) */
+    uint32_t m = ui_env_mask(part), i;
+    if (!m)
+        return;
+    for (i = 0; i < 4u; i++)
+        if (m >> ORD[i] & 1u)
+            cf_env_set_val(part, ORD[i], cu_eh[part].v[ORD[i]]);
+    cf_edited(part);
+}
 /* PRESETS, SELECT (either interface): the part's sound d places on */
 static void ui_snd_turn(uint32_t part, int d)
 {
     int g = trk[CF_PART_CHORD].p[P_GLIDE];
+    ui_env_take(part);
     cf_snd_step(part, d);
-    if (cs.env_link)                             /* linked: the bass takes the chord sound's envelope */
-        cf_env_follow();
-    ui_snd_heard(part);
+    ui_snd_heard(part);                          /* (it drops the last sound's edits: the player's go on after it) */
+    ui_env_put(part);
     if (part == CF_PART_CHORD)
-        ui_glide_put(g);                         /* (after ui_snd_heard: it drops the last sound's edits) */
+        ui_glide_put(g);
+    if (env_linked())                            /* linked: the bass takes the chord sound's envelope */
+        cf_env_follow();
 }
 static void ui_note_key(int key, int down) { ui_note_key_aged(key, down, -1); }
 static void ui_note_key_aged(int key, int down, int age_ms)   /* age_ms: -1 the scan's (CF_KEY_T0) */
@@ -1997,9 +2062,9 @@ static void cf_ui_init(void)
     sq_snd_force = 1;
     sq_snd_poll();                               /* (.. its own sounds, every sound's tweak on it: 0.5) */
     cf_glide_migrate();
-    cu.env_tgt = cs.env_link ? 0u : 1u;
+    cu.env_tgt = env_linked() ? 0u : 1u;
     cu.arp_on = cs.arp_keep;                     /* (the arpeggiator as it was at the power-off: cf_settings.c) */
-    if (cs.env_link)
+    if (env_linked())
         cf_env_follow();
     cf_click_sound = cs.click;
     cf_send_config();

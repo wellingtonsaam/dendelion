@@ -52,11 +52,13 @@ typedef struct {
     uint8_t metro_level, beats;  /* SEQ: level 0..100, time signature (beats a bar) */
     uint16_t bpm;
     uint8_t accent;              /* the interface colour: a CF_THEMES index */
-    uint8_t env_link;            /* ENV edits the chord and the bass part together */
+    uint8_t env_link;            /* ENV edits the chord and the bass part together: bit 0 (env_linked); bits 4-7
+                                  * (dendelion) the bass's stages held, as env_held */
     uint8_t midi_out, ch_chord, ch_bass;
     uint8_t lights;              /* key lights: 0 played only, 1 + the scale */
     uint8_t click;               /* the metronome's sound (cf_out.c CF_CLICKS) */
-    uint8_t backdrop;            /* what is behind the plant (FL_BD_*, GLO > Display) */
+    uint8_t env_held;            /* (dendelion, where CoralFlower keeps its plant's backdrop, 0..2) bits 4-7: the
+                                  * chord envelope's stages ATTACK .. RELEASE that stay over PRESETS (cf_ui.c) */
     cf_fx_t fx;                  /* the effects chain: its order, what is on, the values (FX; cf_fx.c) */
     int8_t transpose;            /* (dendelion, in a padding byte) the P3 interface's KEY > TRANSPOSE, -24..24 */
     uint16_t snd[2];             /* the parts' sounds: indices in the one row (cf_sound.c) */
@@ -106,6 +108,7 @@ typedef struct {
 #define P3_OTHER(v) ((((v) >> 4) & 7u) ^ (uint32_t)CF_ALG_ORCHID)
 
 static cf_set_t cs;
+static int env_linked(void) { return (cs.env_link & 1u) != 0u; }
 static int p3_on(void) { return (cs.p3 & P3_FACE) != 0u; }   /* the P3 interface is chosen */
 
 static void cs_defaults(cf_set_t *s)
@@ -128,7 +131,7 @@ static void cs_defaults(cf_set_t *s)
     s->ch_bass = 1;
     s->lights = 1;
     s->click = 0;
-    s->backdrop = FL_BD_SCENE;
+    s->env_held = 0;
     s->fx = CFX_DEFAULT;
     s->snd[0] = s->snd[1] = 0;
     s->retrig = CF_RT_WAIT;

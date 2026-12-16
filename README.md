@@ -9,6 +9,10 @@ files (`./build.sh --release X.Y` makes `build/release-X.Y/dendelion-X.Y.fwsc`).
 `FM-1_930`, and sounds, settings and patterns stay where CoralFlower keeps them. Install it with
 `tools/fm1_install.py`: CoralFlower's own web installer does not know dendelion and refuses to install over it.
 
+Turning PRESETS changes the sound, not how you play: GLIDE stays as it is, and so does every stage you turned on ENV
+(ATTACK, DECAY, SUSTAIN, RELEASE). A stage you never turned is each sound's own. GLO > Interface > ENVELOPE shows
+`Held` while a stage is kept; turn it to `Sound` and the next sound brings its own envelope again.
+
 What follows is CoralFlower's own text.
 
 ---

@@ -1805,7 +1805,7 @@ static void sq_snd_poll(void)
                                                   * again without the last owner's tweak) */
             cfk_take(part, o);                   /* (its owner's tweak on it; edits from now on go to it) */
             if (part == CF_PART_CHORD && sq_glide && o)
-                ui_glide_put(sq_glide - 1);      /* (the GLIDE stays: cf_ui.c ui_glide_put) */
+                ui_env_put(part), ui_glide_put(sq_glide - 1);   /* (the player's: cf_ui.c ui_snd_turn) */
 #ifdef CF_TRACE
             fprintf(stderr, "%6u sound loaded now: part %u %s%s\n", (unsigned)cf_now_ms, (unsigned)part, cf_snd[part].name,
                     cf_sn.sq_on ? " (playing: none was ready)" : "");
@@ -1841,7 +1841,7 @@ static void sq_snd_poll(void)
         }
     }
     sq_snd_force = sq_glide = 0;
-    if (follow && cs.env_link)
+    if (follow && env_linked())
         cf_env_follow();                         /* (linked: the bass takes the chord sound's envelope) */
 }
 /* HOME's sounds as what they are, and back as places in the row once a SAVE or a delete moved it (the parts may play
@@ -1889,7 +1889,7 @@ static void sq_snd_turn(uint32_t pat, uint32_t part, int d)
     cf_snd_meta(e, pos, &mt);
     cfps_set(pat, part, &mt);
     if (part == CF_PART_CHORD && pat == sq_cur_pat())
-        sq_glide = (uint8_t)(clampi(trk[CF_PART_CHORD].p[P_GLIDE], 0, 127) + 1);   /* (taken by sq_snd_poll) */
+        ui_env_take(part), sq_glide = (uint8_t)(clampi(trk[CF_PART_CHORD].p[P_GLIDE], 0, 127) + 1);   /* (taken by sq_snd_poll) */
 }
 static const char *sq_snd_name(uint32_t pat, uint32_t part)   /* its K2 cell: HOME or the sound's name */
 {
