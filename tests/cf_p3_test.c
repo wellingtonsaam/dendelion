@@ -223,6 +223,33 @@ int main(void)
     key(26, 1); CHECK(cfp.n == 1 && cfp.nb == 1, "over it: the sound");
     key(K_C, 0); key(26, 0); CHECK(!cfp.n && !cfp.nb, "let go");
     turn(EMU_E_PRESETS, -2); tap(EMU_B_HOME);
+    /* ---- every list walks from its first row to its last and back, whatever the KEYS */
+    for (unsigned al = 0; al < CF_NALGS; al++) {
+        static const uint8_t L[] = {P3_SOUND, P3_PERF, P3_FX, P3_SINGLE, P3_BASS, P3_BEATS, P3_OPT, P3_MENU};
+        cs.chord.algo = (uint8_t)al; cf_send_config();
+        for (unsigned i = 0; i < sizeof L; i++) {
+            int was_, n;
+            p3_go(L[i]); was_ = p3_row(); n = p3_rows();
+            turn(EMU_E_PRESETS, -n); CHECK(p3_row() == 0, "PRESETS: the list's first row");
+            for (int r = 1; r < n; r++) { turn(EMU_E_PRESETS, 1); CHECK(p3_row() == r, "PRESETS: one row down"); }
+            turn(EMU_E_PRESETS, was_ - p3_row());
+        }
+        p3_go(P3_SINGLE); turn(EMU_E_PRESETS, 1); web_step(50);
+        if (al >= CF_ALG_SIDE) {                 /* K_C is a root there, as under the Orchid keys */
+            int full;
+            turn(EMU_E_PRESETS, -1); key(K_C, 1); full = cfp.note[0]; key(K_C, 0);
+            turn(EMU_E_PRESETS, 1); key(K_C, 1); CHECK(cfp.n == 1 && cfp.note[0] == full - 12, "Split Octave: an octave lower"); key(K_C, 0);
+            key(26, 1); CHECK(al == CF_ALG_SIDE || al == CF_ALG_SIDE_LOCK || cfp.n == 1, "over the split"); key(26, 0);
+            turn(EMU_E_PRESETS, 1); key(K_C, 1); CHECK(cfp.n == 0 && cfp.nb == 1, "Split Bass: the bass"); key(K_C, 0);
+            key(K_MAJ, 1); key(K_C, 1); CHECK(cfp.n == 3, "a chord is whole, split or not"); key(K_C, 0); key(K_MAJ, 0);
+            tap(EMU_B_HOME); cs.p3 &= (uint8_t)~P3_FACE; cf_send_config(); web_step(50);
+            key(K_C, 1); CHECK(al == CF_ALG_ORCHID || (cfp.n >= 1 && cfp.note[0] == full), "CoralFlower: no split"); key(K_C, 0);
+            cs.p3 |= P3_FACE; cf_send_config();
+            if (al == CF_ALG_SIDE_LOCK) { tap(EMU_B_HOME); key(K_MAJ, 1); key(K_MAJ, 0); web_step(50); }
+        }
+        cs.chord.single = 0; cf_send_config(); p3_go(P3_CHORD);
+    }
+    cs.chord.algo = CF_ALG_ORCHID; cf_send_config();
 
     /* ---- a loop, a layer, undo; the same patterns under CoralFlower */
     turn(EMU_E_K2, 1); CHECK(p3.pg == P3_LOOP, "KNOB 2: LOOP");

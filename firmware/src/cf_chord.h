@@ -31,7 +31,7 @@ enum { CF_ALG_TOP = 0, CF_ALG_TOP_LOCK, CF_ALG_SIDE, CF_ALG_SIDE_LOCK,
        CF_ALG_ORCHID,           /* (dendelion) the Orchid's own keys, fixed: upper DIM MIN MAJ, lower 6 m7 M7 9; MIN and
                                  * MAJ together a sus4. Under a key (Quantize on) a root alone plays the key's chord */
        CF_NALGS };
-/* (dendelion) single notes under the Orchid keys: cfg.single = mode | (split ^ CF_SPLIT_DEF) << 2, so a record from
+/* (dendelion) single notes under the P3 interface, any KEYS: cfg.single = mode | (split ^ CF_SPLIT_DEF) << 2, so a record from
  * before (0) is Full with the default split. split: the first key of the upper side, 8..26 */
 enum { CF_SN_FULL = 0, CF_SN_OCT, CF_SN_BASS, CF_SN_N };
 #define CF_SPLIT_DEF 19u        /* C5 */

@@ -316,8 +316,7 @@ static int cfc_resolve(cf_chord_t *c)
     } else if (o.single) {
         int k = 0, j;
         for (i = 0; i < c->nroots && k < CF_MAX_NOTES; i++) {
-            int nt = cf_chord_root_note(c, c->root_key[i]), low = g->algo == CF_ALG_ORCHID &&
-                     c->root_key[i] < (int)CF_SN_SPLIT(g->single);
+            int nt = cf_chord_root_note(c, c->root_key[i]), low = c->root_key[i] < (int)CF_SN_SPLIT(g->single);
             if (low && CF_SN_MODE(g->single) == CF_SN_OCT && nt >= 12)
                 nt -= 12;
             if (low && CF_SN_MODE(g->single) == CF_SN_BASS) {

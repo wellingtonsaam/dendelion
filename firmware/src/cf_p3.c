@@ -109,7 +109,7 @@ static const char *const P3_BMODE[CF_BM_N] = {"With chords only", "Unison", "Bas
 static const char *const P3_BMODE_S[CF_BM_N] = {"Chords", "Unison", "Single", "Solo"};
 static const char *const P3_SNG[CF_SN_N] = {"Full", "Split Octave", "Split Bass"};
 static const char *const P3_SNG_S[CF_SN_N] = {"Full", "Split Oct", "Split Bas"};
-static uint32_t p3_single(void) { return cs.chord.algo == CF_ALG_ORCHID ? CF_SN_MODE(cs.chord.single) : 0u; }
+static uint32_t p3_single(void) { return CF_SN_MODE(cs.chord.single); }   /* (under any KEYS) */
 
 /* the lists under PRESETS */
 enum { P3O_VOL, P3O_SOUND, P3O_BASS, P3O_FACE, P3O_MIDI, P3O_USB, P3O_CH, P3O_PLAY, P3O_DISP, P3O_RESET, P3O_N };
@@ -623,7 +623,6 @@ static int p3_knob_info(int k, cf_knob_t *o)
         } else {
             kfmt(o->name, 12, "SINGLE");
             kfmt(o->val, 14, P3_SNG_S[p3_single()]);
-            o->dis = cs.chord.algo != CF_ALG_ORCHID;
         }
         break;
     case P3_SINGLE:
@@ -638,8 +637,6 @@ static int p3_knob_info(int k, cf_knob_t *o)
             fb_signs(t, o->val, 14);
             o->dis = p3_single() == CF_SN_FULL;
         }
-        if (cs.chord.algo != CF_ALG_ORCHID)
-            o->dis = 1;
         break;
     case P3_BASS:
         if (k == 0) {

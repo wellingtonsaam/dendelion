@@ -381,7 +381,7 @@ static void cfp_change(uint32_t part, uint8_t *old, uint8_t *pn, const uint8_t *
 /* the bass notes of a chord (the keys' model's, or a sequencer step's); _calc: whatever HOME's bass switch says */
 static int cfp_split_bass(void)                      /* Split Bass: the bass is played by hand, under the split */
 {
-    return cfc.cfg.algo == CF_ALG_ORCHID && CF_SN_MODE(cfc.cfg.single) == CF_SN_BASS;
+    return CF_SN_MODE(cfc.cfg.single) == CF_SN_BASS;
 }
 /* the chord part says nothing: Solo, or Bass single notes under a key alone (the bass on, not split) */
 static int cfp_mute(const cf_chord_out_t *o)

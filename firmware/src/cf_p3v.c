@@ -440,7 +440,7 @@ static int p3_page(void)                         /* 1: drawn here (a page of thi
         int k, split = (int)CF_SN_SPLIT(cs.chord.single), m = (int)p3_single();
         p3_head("SINGLE NOTES", 0, 0);
         p3_draw_list(24, 3);
-        p3_text(X_L, 90, cs.chord.algo == CF_ALG_ORCHID ? T[m] : "needs the Orchid keys", FL_INK2, 1);
+        p3_text(X_L, 90, T[m], FL_INK2, 1);
         for (k = 0; k < CF_NKEYS; k++) {         /* the keyboard in small, the two sides of the split */
             int kx, ky, kw, kh, role = cf_key_role(cs.chord.algo, k, 0);
             key_box(k, &kx, &ky, &kw, &kh);
