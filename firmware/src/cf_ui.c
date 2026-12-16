@@ -27,6 +27,8 @@ static int cf_editing_part(void);
 static void cf_edited(uint32_t part);
 static void cf_glide_migrate(void);
 static void ui_snd_heard(uint32_t part);
+static void ui_glide_put(int g);
+static void ui_snd_turn(uint32_t part, int d);
 static void cf_save_open(void);
 static void cf_save_name_init(void);
 static void snd_num(uint32_t idx, char *b);
@@ -851,10 +853,7 @@ static void ui_select(int d)                     /* SELECT: the bass sound, or a
         cu.sel_btn = (uint8_t)wrapi(cu.sel_btn + d, nb);
         return;
     }
-    cf_snd_step(CF_PART_BASS, d);
-    if (cs.env_link)
-        cf_env_follow();
-    ui_snd_heard(CF_PART_BASS);
+    ui_snd_turn(CF_PART_BASS, d);
     cf_pop(POP_SOUND_BASS, 1200);
 }
 static void ui_presets(int d)                    /* PRESETS: the chord sound (a sequencer's track open: its sound) */
@@ -870,10 +869,7 @@ static void ui_presets(int d)                    /* PRESETS: the chord sound (a 
         sq_presets(d);                           /* (the pattern's own sound for the frame's track: 0.5) */
         return;
     }
-    cf_snd_step(CF_PART_CHORD, d);
-    if (cs.env_link)                             /* linked: the bass takes the new sound's envelope */
-        cf_env_follow();
-    ui_snd_heard(CF_PART_CHORD);
+    ui_snd_turn(CF_PART_CHORD, d);
     cf_pop(POP_SOUND_CHORD, 1200);
 }
 static void ui_algo(int d)                       /* ALGORITHM: the chord algorithm (FX: moves the effect) */
@@ -1393,6 +1389,30 @@ static void ui_snd_heard(uint32_t part)
         cs.snd[1] = (uint16_t)cf_snd_pos(CF_PART_BASS);
     cfk_drop(0, part);
     cfk_take(part, 0);
+}
+/* dendelion: the GLIDE is the player's. Turning through the sounds leaves it as it is, where CoralFlower took each
+ * sound's own (Off in every factory one). Kept as an edit of the sound, so it is there after a power-off and SAVE
+ * takes it along; a pattern or a song coming in still brings its own (cf_sequi.c sq_snd_poll) */
+static void ui_glide_put(int g)
+{
+    track_t *t = &trk[CF_PART_CHORD];
+    if (t->p[P_GLIDE] == g)
+        return;
+    fm1_irq_off();
+    t->p[P_GLIDE] = (int16_t)g;
+    fm1_irq_on();
+    cf_edited(CF_PART_CHORD);
+}
+/* PRESETS, SELECT (either interface): the part's sound d places on */
+static void ui_snd_turn(uint32_t part, int d)
+{
+    int g = trk[CF_PART_CHORD].p[P_GLIDE];
+    cf_snd_step(part, d);
+    if (cs.env_link)                             /* linked: the bass takes the chord sound's envelope */
+        cf_env_follow();
+    ui_snd_heard(part);
+    if (part == CF_PART_CHORD)
+        ui_glide_put(g);                         /* (after ui_snd_heard: it drops the last sound's edits) */
 }
 static void ui_note_key(int key, int down) { ui_note_key_aged(key, down, -1); }
 static void ui_note_key_aged(int key, int down, int age_ms)   /* age_ms: -1 the scan's (CF_KEY_T0) */

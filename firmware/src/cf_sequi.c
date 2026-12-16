@@ -1737,6 +1737,7 @@ static void sq_from_loop(void)
  * block's), else the one PLAY plays (on a pattern's page: that one). Its track's own sound (cf_settings.c cfps), else
  * HOME's. Stopped, a change loads at once; playing, the next pattern's sounds are made ready (cf_sound.c cf_snd_build)
  * and the audio side puts them in at the bar line where it comes in (cf_stage_in) */
+static uint8_t sq_glide;                         /* PRESETS turned the sound heard: the GLIDE it had, + 1 (dendelion) */
 static uint8_t sq_snd_force;                     /* (power-on: every part's sound taken again, its tweak with it) */
 static uint32_t sq_cur_pat(void)                 /* 0xFF: none (HOME's sounds) */
 {
@@ -1803,6 +1804,8 @@ static void sq_snd_poll(void)
                 cf_pool_load(part, e, pos);      /* (stopped, or it came in without one ready: now; the same sound
                                                   * again without the last owner's tweak) */
             cfk_take(part, o);                   /* (its owner's tweak on it; edits from now on go to it) */
+            if (part == CF_PART_CHORD && sq_glide && o)
+                ui_glide_put(sq_glide - 1);      /* (the GLIDE stays: cf_ui.c ui_glide_put) */
 #ifdef CF_TRACE
             fprintf(stderr, "%6u sound loaded now: part %u %s%s\n", (unsigned)cf_now_ms, (unsigned)part, cf_snd[part].name,
                     cf_sn.sq_on ? " (playing: none was ready)" : "");
@@ -1837,7 +1840,7 @@ static void sq_snd_poll(void)
             s->ready = 0;
         }
     }
-    sq_snd_force = 0;
+    sq_snd_force = sq_glide = 0;
     if (follow && cs.env_link)
         cf_env_follow();                         /* (linked: the bass takes the chord sound's envelope) */
 }
@@ -1885,6 +1888,8 @@ static void sq_snd_turn(uint32_t pat, uint32_t part, int d)
     cf_snd_at(part, (home + at - 1u) % n, &e, &pos);
     cf_snd_meta(e, pos, &mt);
     cfps_set(pat, part, &mt);
+    if (part == CF_PART_CHORD && pat == sq_cur_pat())
+        sq_glide = (uint8_t)(clampi(trk[CF_PART_CHORD].p[P_GLIDE], 0, 127) + 1);   /* (taken by sq_snd_poll) */
 }
 static const char *sq_snd_name(uint32_t pat, uint32_t part)   /* its K2 cell: HOME or the sound's name */
 {

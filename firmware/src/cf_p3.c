@@ -33,7 +33,7 @@ static uint32_t p3_mode(void) { return cs.p3 & 3u; }                    /* CF_BM
 static void cf_pop(uint32_t kind, uint32_t ms);
 static void cf_message(const char *s);
 static void ui_open(uint32_t scr);
-static void ui_snd_heard(uint32_t part);
+static void ui_snd_turn(uint32_t part, int d);
 static void cf_save_open(void);
 static void cf_rec_down(void);
 
@@ -461,13 +461,6 @@ static int p3_algo(int d)                        /* ALGORITHM: the bass's */
     cf_pop(POP_P3_BASS, 1400);
     return 1;
 }
-static void p3_snd(uint32_t part, int d)
-{
-    cf_snd_step(part, d);
-    if (cs.env_link)
-        cf_env_follow();
-    ui_snd_heard(part);
-}
 static void p3_row_set(int v)                    /* a list's row; where the row is the setting, the setting */
 {
     int n = p3_rows();
@@ -510,7 +503,7 @@ static int p3_presets(int d)                     /* PRESETS: up and down a list;
     } else if (p3.pg == P3_DRUMS)
         p3.kit = (uint8_t)clampi(p3.kit + d, 0, (int)SQ_NKIT - 1);
     else if (p3.pg == P3_CHORD) {
-        p3_snd(CF_PART_CHORD, d);
+        ui_snd_turn(CF_PART_CHORD, d);
         cf_pop(POP_SOUND_CHORD, 1400);
     }
     return 1;
@@ -746,7 +739,7 @@ static int p3_knob_turn(int k, int d)
     case P3_CHORD:
     case P3_MENU:
         if (k == 0) {
-            p3_snd(CF_PART_BASS, d);
+            ui_snd_turn(CF_PART_BASS, d);
             cf_pop(POP_SOUND_BASS, 1400);
         } else if (k == 1) {
             p3_go(P3_LOOP);
@@ -758,7 +751,7 @@ static int p3_knob_turn(int k, int d)
         break;
     case P3_SOUND:
         if (k == 0) {
-            p3_snd(CF_PART_CHORD, d);
+            ui_snd_turn(CF_PART_CHORD, d);
         } else if (k == 1) {                     /* the first sound of the next kind of sound (its engine) */
             int n = (int)cf_snd_count(CF_PART_CHORD), at = (int)cf_snd_pos(CF_PART_CHORD), i, s = d > 0 ? 1 : -1;
             uint32_t e0, e1, pos;
@@ -769,7 +762,7 @@ static int p3_knob_turn(int k, int d)
                     break;
             }
             if (i < n)
-                p3_snd(CF_PART_CHORD, s * i);
+                ui_snd_turn(CF_PART_CHORD, s * i);
         } else if (k == 2) {
             if ((d > 0) != (cs.fx.on != 0))
                 p3_fx_toggle();
@@ -827,7 +820,7 @@ static int p3_knob_turn(int k, int d)
         break;
     case P3_BASS:
         if (k == 0)
-            p3_snd(CF_PART_BASS, d);
+            ui_snd_turn(CF_PART_BASS, d);
         else if (k == 1)
             p3_row_set((int)p3_mode() + d);
         else if (k == 2)

@@ -38,12 +38,36 @@ static void coral_pages(void)                    /* every button under CoralFlow
     }
 }
 
+/* the GLIDE stays over PRESETS, under either interface, and over a power-off */
+static void glide_stays(const char *who)
+{
+    track_t *t = &trk[CF_PART_CHORD];
+    int g, pos = (int)cf_snd[CF_PART_CHORD].pos, e = cf_snd[CF_PART_CHORD].engine;
+    CHECK(cu.scr == SCR_HOME, who);
+    t->p[P_GLIDE] = 46; cf_edited(CF_PART_CHORD); g = 46;
+    for (unsigned i = 0; i < cf_snd_count(CF_PART_CHORD); i++) {   /* every sound of the row, FM and VA */
+        turn(EMU_E_PRESETS, 1);
+        CHECK(t->p[P_GLIDE] == g && cfp_glide_g() == (uint32_t)g, "PRESETS: the GLIDE stays");
+        CHECK(trk[CF_PART_BASS].p[P_GLIDE] == 0, "the bass's sound has none of its own");
+    }
+    CHECK((int)cf_snd[CF_PART_CHORD].pos == pos && cf_snd[CF_PART_CHORD].engine == e, "once round the row");
+    turn(EMU_E_PRESETS, 1);
+    web_step(6000);                              /* (kept in flash as the sound's edit) */
+    cf_snd_load_index(CF_PART_CHORD, cs.snd[0]); /* as at power-on */
+    cfk_load(); cfk_take(CF_PART_CHORD, 0);
+    CHECK(t->p[P_GLIDE] == g, "and is there after a power-off");
+    t->p[P_GLIDE] = 0; cf_edited(CF_PART_CHORD);
+    turn(EMU_E_PRESETS, 1);
+    CHECK(t->p[P_GLIDE] == 0, "GLIDE off stays off");
+}
+
 int main(void)
 {
     static cf_set_t was;
     web_boot(); web_step(1900);
     CHECK(!p3_on() && cs.chord.algo == CF_ALG_TOP_LOCK, "a new unit: CoralFlower, its own keys");
     coral_pages();
+    glide_stays("CoralFlower: HOME");
 
     /* ---- the choice */
     tap(EMU_B_GLO);
@@ -60,6 +84,7 @@ int main(void)
     turn(EMU_E_K1, 1);
     tap(EMU_B_HOME);
     CHECK(p3_own() && p3.pg == P3_CHORD, "HOME: the chord screen");
+    glide_stays("P3: the chord screen");
 
     /* ---- the pages */
     {
@@ -181,6 +206,17 @@ int main(void)
     cfs_sanitize(&cs);
     CHECK(!p3_on() && cs.chord.algo == CF_ALG_TOP && P3_OTHER(cs.p3) == CF_ALG_ORCHID, "an old record: CoralFlower, as it was");
     cf_send_config(); coral_pages();
+    /* ---- the GLIDE on a pattern's page: PRESETS gives the pattern a sound of its own */
+    CHECK(sq_has(0), "a pattern to open");
+    cu.scr = SCR_SQ; squ.pat = 0; squ.trk = SQ_CHORDS; web_step(100);
+    trk[CF_PART_CHORD].p[P_GLIDE] = 56; cf_edited(CF_PART_CHORD);
+    for (int i = 0; i < 4; i++) {
+        turn(EMU_E_PRESETS, 1); web_step(60);
+        CHECK(cfps.r[0][CF_PART_CHORD].own && cfk_own[CF_PART_CHORD] == 1u, "the pattern's own sound");
+        CHECK(trk[CF_PART_CHORD].p[P_GLIDE] == 56, "a pattern's page, PRESETS: the GLIDE stays");
+    }
+    turn(EMU_E_PRESETS, -4); web_step(60);
+    CHECK(!cfps.r[0][CF_PART_CHORD].own && cfk_own[CF_PART_CHORD] == 0u, "HOME's sound again");
     printf("cf_p3: %u checks, %u failed\n", checks, failed);
     return failed ? 1 : 0;
 }
