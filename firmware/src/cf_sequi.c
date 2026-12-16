@@ -69,8 +69,12 @@ static struct {
     uint8_t seen, rolled;        /* the audio side has the take; .. its count-in is over */
     uint32_t nbar, t, bt;        /* where it was last seen: bars since its first, ticks into the bar, of the bar */
     uint8_t rhy;                 /* .. under a rhythm of the drum machine: the rhythm + 1, its DRUMS (0.6, cf_dmui.c) */
+    uint8_t trk, lim;            /* .. the track it writes; the bars it stops at (the P3 interface: LENGTH) */
     uint8_t from;                /* .. the screen REC was pressed on: a take that leaves nothing goes back there */
 } sqk = {.last = 0xFF};
+/* how the next take from HOME goes (the P3 interface's LOOP page, cf_p3.c; taken once): its pattern + 1 (0: the first
+ * free one), its track, its bars (0: 8), no count-in; kit + 1 for a take on DRUMS */
+static struct { uint8_t pat1, trk, lim, nocin, kit1; } sqw;
 static void sq_home_end(int drop);
 static void sq_home_undo(void);
 static int dm_home_play(void);                   /* (the drum machine: cf_dmui.c) */
@@ -267,8 +271,8 @@ static void sq_sanitize(void)
             if (e->root >= 12u) e->root = 0;
             e->mask &= 0xFFFu;
             e->btns &= (1u << CF_TOP_NBTN) - 1u;
-            e->algo_oct &= 31u;
-            if ((e->algo_oct >> 2) > 6u) e->algo_oct = (uint8_t)((e->algo_oct & 3u) | (6u << 2));
+            e->algo_oct &= 63u;
+            if (((e->algo_oct >> 2) & 7u) > 6u) e->algo_oct = (uint8_t)((e->algo_oct & 35u) | (6u << 2));
             /* rootkey >= CF_NKEYS is ignored, including recorded MIDI roots. */
         }
     }
@@ -711,7 +715,7 @@ static void sq_write_poll(void)
                 e.rootkey = 0xFF;                /* (a root from outside: as written, no key's light; 0.4.x reads it) */
             fm1_irq_on();
             e.btns = (uint16_t)o->buttons;
-            e.algo_oct = (uint8_t)((cs.chord.algo & 3u) | (uint32_t)(cs.chord.octave + 3) << 2);
+            e.algo_oct = SQ_AO(cs.chord.algo, cs.chord.octave);
             p->tonic = cs.chord.tonic;           /* (the key it is written in: a fixed pattern names it) */
             p->scale = cs.chord.scale;
             if (sq_put(p, &e) < 0)
@@ -1341,7 +1345,7 @@ static void sq_rec_poll(void)
             v.rootkey = e.rkey;                  /* (the key the chord was built on, the ISR's: the lowest held when
                                                   * the UI got there wrote a legato change as the chord before) */
             (void)k;
-            v.algo_oct = (uint8_t)((cs.chord.algo & 3u) | (uint32_t)(cs.chord.octave + 3) << 2);
+            v.algo_oct = SQ_AO(cs.chord.algo, cs.chord.octave);
 #ifdef CF_TRACE
             fprintf(stderr, "take: %c bar %u step %u of %u (t %u)\n", 'A' + e.pat % SQ_NPAT, (unsigned)bar + 1u,
                     (unsigned)step, (unsigned)st, (unsigned)e.t);
@@ -1414,7 +1418,9 @@ static void sq_home_end(int drop)                /* the take ends (drop: it goes
         cf_post(CFE_SEQ, 5, 0, 0);               /* (still taking: it ends now) */
     sq_rec_poll();                               /* (what the queue holds: written now) */
     for (i = 0; i < p->nev; i++)
-        n += p->ev[i].trk == SQ_CHORDS;
+        n += p->ev[i].trk == sqk.trk;
+    if (sqk.trk == SQ_DRUMS)
+        n = sq_drums(p) ? 1u : 0u;
     if (drop || !sqk.rolled || (!n && !sqk.rhy)) {   /* (ended in its count-in, or nothing played: no pattern; under a
                                                   * rhythm the rhythm is in it: kept) */
         sq_st.pat[sqk.pat % SQ_NPAT] = sqh.pre;  /* (the state before the take: sq_home_rec's undo) */
@@ -1431,7 +1437,7 @@ static void sq_home_end(int drop)                /* the take ends (drop: it goes
     }
     /* whole bars: the one REC came in, unless it came in its first eighth (late for the bar line before) */
     bars = sqk.nbar + (sqk.bt && sqk.t * 8u > sqk.bt ? 1u : 0u);
-    bars = bars < 1u ? 1u : bars > SQ_BARS ? SQ_BARS : bars;
+    bars = bars < 1u ? 1u : bars > sqk.lim ? sqk.lim : bars;
     if (sqk.rhy) {                               /* (under a rhythm: whole rounds of it, so the drums and the chords
                                                   * keep together round and round) */
         uint32_t rb = DM_RHY[(sqk.rhy - 1u) % DM_N].bars;
@@ -1439,12 +1445,19 @@ static void sq_home_end(int drop)                /* the take ends (drop: it goes
         bars = (bars + rb - 1u) / rb * rb;
         bars = bars > SQ_BARS ? SQ_BARS : bars;
     }
-    p->tb[SQ_CHORDS] = (uint8_t)bars;
+    for (i = 0; i < SQ_NTRK && p3_on(); i++)   /* (a loop: every track as long as the take, so a layer fits it) */
+        if (i != SQ_DRUMS || !sqk.rhy)
+            p->tb[i] = (uint8_t)bars;
+    p->tb[sqk.trk % SQ_NTRK] = (uint8_t)bars;
     p->bars = (uint8_t)bars;
     sq_touch();
     sqk.last = sqk.pat;
     dm_chosen(0);                                /* (a take: its pattern is what PLAY on HOME plays, a rhythm's too) */
     sqk.song = 0;                                /* (a take: its pattern is what PLAY on HOME plays) */
+    if (p3_on()) {                             /* (the P3 interface: the loop's slot shows it) */
+        p->follow = 0;                           /* (it plays what was played: voicing, transposition, splits) */
+        return;
+    }
     str_cpy(m, "Recorded as Pattern ", sizeof m);   /* (not "Saved": flash takes it once playback stops and things
                                                   * rest, sq_save_poll) */
     m[20] = (char)('A' + sqk.pat % SQ_NPAT);
@@ -1463,7 +1476,7 @@ static void sq_home_end(int drop)                /* the take ends (drop: it goes
 /* a hint shown once, one line, when it is needed */
 static void sq_hint_once(uint32_t bit)
 {
-    if (cs.seq_hint & bit)
+    if ((cs.seq_hint & bit) || p3_on())        /* (the P3 interface has no SEQUENCER) */
         return;
     cs.seq_hint |= (uint8_t)bit;
     cf_message(bit == SQH_HOME ? "[SEQ] [SEQ] the SEQUENCER" : "[SAVE] back");
@@ -1497,27 +1510,37 @@ static void sq_home_rec_r(uint32_t r, int counted)
 {
     sq_pat_t *p;
     int f, under = r < DM_N, live = under && !counted && cf_sn.dm_on && cf_sn.dm_r == r;
-    f = sq_home_free();
+    uint32_t trk = sqw.trk % SQ_NTRK, lim = sqw.lim && sqw.lim < SQ_BARS ? sqw.lim : SQ_BARS, nocin = sqw.nocin;
+    uint32_t kit1 = sqw.kit1;
+    f = sqw.pat1 ? (int)(sqw.pat1 - 1u) % (int)SQ_NPAT : sq_home_free();
+    memset(&sqw, 0, sizeof sqw);
     if (f < 0) {
         cf_message("All 10 patterns are used:\nclear one in the SEQUENCER");
         return;
     }
     squ.pat = (uint8_t)f;
-    squ.trk = SQ_CHORDS;
+    squ.trk = (uint8_t)trk;
     sqh.busy = 0;
     sq_undo_poll();                              /* (the undo: the pattern as it was) */
     p = &sq_st.pat[f];
     sq_fresh(p, cs.beats);
-    p->tb[SQ_CHORDS] = SQ_BARS;                  /* (8 bars while it records: its end cuts them to the take's) */
-    sq_take_grid(p, SQ_CHORDS);                  /* (16 steps a bar, the take's grid) */
+    p->tb[trk] = (uint8_t)lim;                   /* (8 bars while it records: its end cuts them to the take's) */
+    if (trk != SQ_DRUMS)
+        sq_take_grid(p, trk);                    /* (16 steps a bar, the take's grid) */
     p->tonic = cs.chord.tonic;
     p->scale = cs.chord.scale;
+    if (kit1) {
+        uint32_t l;
+        p->kit = (uint8_t)((kit1 - 1u) % SQ_NKIT);
+        for (l = 0; l < SQ_NLANE; l++)
+            p->dkit[l] = p->kit;
+    }
     if (cu.arp_on)                               /* (ARP on under the keys: on the track too, so it plays as heard) */
         p->arp |= (uint8_t)(1u << SQ_CHORDS);
     if (under)
         dm_fill(p, r, live ? cf_sn.dm_bar : 0u);
     sq_touch();
-    squ.rtrk = SQ_CHORDS;
+    squ.rtrk = (uint8_t)trk;
     squ.ropen = 0;
     squ.rr = sqp_rw;                             /* (what the queue held before is not this take's) */
     sqk.on = 1;
@@ -1526,16 +1549,18 @@ static void sq_home_rec_r(uint32_t r, int counted)
     sqk.seen = sqk.rolled = 0;
     sqk.nbar = sqk.t = sqk.bt = 0;
     sqk.from = (uint8_t)cu.scr;
+    sqk.trk = (uint8_t)trk;
+    sqk.lim = (uint8_t)lim;
     squ.bar = squ.step = 0;
-    if (sq_open())                               /* the track it writes opens first, then the count-in (the owner,
+    if (!p3_on() && sq_open())                               /* the track it writes opens first, then the count-in (the owner,
                                                   * 2026-10-20: "На клик записи лучше сразу открывать окно секвенсора
                                                   * и потом отсчёт давать") */
         ui_open(SCR_SQED);
     squ.nofr = 1;                                /* (after it the keys only sound: sq_select brings the frame) */
     if (live)
-        cf_post(CFE_DRUM, 4, (uint8_t)f, 0);     /* (under the rhythm playing: the pattern takes over where the bar is) */
+        cf_post(CFE_DRUM, 4, (uint8_t)f, (int32_t)(trk | lim << 4));     /* (under the rhythm playing: the pattern takes over where the bar is) */
     else
-        cf_post(CFE_SEQ, 6, (uint8_t)f, SQ_CHORDS);
+        cf_post(CFE_SEQ, 6, (uint8_t)f, (int32_t)(trk | lim << 4 | (nocin ? 0x100u : 0u)));
 }
 static void sq_home_play(void)                   /* PLAY tapped */
 {
@@ -1680,7 +1705,7 @@ static void sq_from_loop(void)
             v.nb = (uint8_t)sq_bass_of(o, v.bass);
             v.btns = o->buttons;
             v.rootkey = (uint8_t)(o->single && o->n > 1u ? 0xFFu : c.nroots ? c.root_key[c.nroots - 1u] : 0xFFu);
-            v.algo_oct = (uint8_t)((g.algo & 3u) | (uint32_t)(cs.chord.octave + 3) << 2);
+            v.algo_oct = SQ_AO(g.algo, cs.chord.octave);
             t0 = t;
         }
     }
@@ -1930,7 +1955,7 @@ static void sq_home_poll(void)                   /* every frame */
             sqk.bt = cf_sn.sq_bt;
         }
     } else if (sqk.seen) {                       /* (it ended by itself, its 8 bars up; or REC, PLAY, a panic) */
-        if (sqk.rolled && sqk.nbar + 1u >= SQ_BARS)
+        if (sqk.rolled && sqk.nbar + 1u >= sqk.lim)
             sqk.t = sqk.bt;                      /* (the whole 8th bar) */
         sq_home_end(0);
     }

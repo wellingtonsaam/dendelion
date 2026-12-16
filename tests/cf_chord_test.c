@@ -372,7 +372,7 @@ int main(void)
         cf_chord_cfg_t s = G;
         s.algo = CF_ALG_SIDE;
         cf_chord_config(&C, &s);
-        CHECK(!C.out.hold && !C.out.sounding, "Side chosen: HOLD off, nothing held over (Side has no HOLD key)");
+        CHECK(!C.out.hold && !C.out.sounding, "Side chosen: HOLD off, nothing held over");
         cf_chord_config(&C, &G);
     }
 
@@ -423,6 +423,41 @@ int main(void)
     CHECK(C.out.single && C.out.n == 1, "default, Lock, HOLD: the lit M7 tapped again unlatches: the held C alone (%s)",
           dump());
 
+    /* Side (dendelion): the last upper key is HOLD there too, with Lock and without */
+    {
+        int a, ix, k;
+        for (a = CF_ALG_SIDE; a <= CF_ALG_SIDE_LOCK; a++) {
+            cf_chord_defaults(&G);
+            G.algo = (uint8_t)a;
+            cf_chord_init(&C, &G);
+            CHECK(cf_key_role(a, 25, &ix) == CF_ROLE_BUTTON && ix == CF_SIDE_HOLD && cf_is_off(&G, ix) &&
+                  cf_button_form(&G, ix)->add == CF_OFF_ADD, "Side %d: key 25 is HOLD", a);
+            for (k = 0; k < CF_SIDE_NBTN; k++)
+                CHECK(!cf_is_off(&G, k), "Side %d: button %d is a chord button", a, k);
+            CHECK(cf_key_role(a, 24, &ix) == CF_ROLE_ROOT && cf_key_role(a, 26, &ix) == CF_ROLE_ROOT,
+                  "Side %d: its neighbours stay roots", a);
+            down(1);
+            down(7);
+            down(25);
+            up(25);
+            up(7);
+            CHECK(C.out.hold && C.out.buttons == 1u, "Side %d: HOLD on, M lit alone (%03x)", a, C.out.buttons);
+            NOTES("Side, HOLD: C major sounds on after C goes up", 48, 52, 55);
+            up(1);
+            if (a == CF_ALG_SIDE_LOCK)
+                NOTES("Side Lock, HOLD: the latched M keeps the chord", 48, 52, 55);
+            else
+                NOTES("Side, HOLD: M let go, the held C alone", 48);
+            down(9);
+            up(9);
+            CHECK(C.out.sounding && C.out.root_pc == 2, "Side %d, HOLD: D replaces C (%s)", a, dump());
+            down(25);
+            up(25);
+            CHECK(!C.out.hold && !C.out.sounding, "Side %d: HOLD tapped again, silence", a);
+        }
+        CHECK(cf_key_role(CF_ALG_ORCHID, 25, &ix) == CF_ROLE_ROOT, "the Orchid keys: key 25 stays a root");
+    }
+
     /* roots from outside (0.5, NOTES IN Roots): key CF_KEY_EXT + a MIDI note, the type from the FM-1's buttons */
     setup(CF_ALG_TOP_LOCK, CF_Q_BASIC, 0, CF_SC_MAJOR);
     down(22);                                    /* (m7 latched, the old order's) */
@@ -450,6 +485,86 @@ int main(void)
     down(CF_KEY_EXT + 66);
     NOTES("Quantize Off: the outside F# as it is, F#m7", 66, 69, 73, 76);
     up(CF_KEY_EXT + 66);
+
+    /* ---- the Orchid keys (dendelion): upper 0-2 DIM MIN MAJ, lower 3-6 the 6 m7 M7 9 --------------------- */
+    setup(CF_ALG_ORCHID, CF_Q_OFF, 0, CF_SC_MAJOR);
+    {
+        int b, dim = -1, min = -1, maj = -1, six = -1, m7 = -1, M7 = -1, nine = -1, c4 = -1, k, ix;
+        for (k = 0; k < CF_NKEYS; k++) {
+            int role = cf_key_role(CF_ALG_ORCHID, k, &ix);
+            b = role == CF_ROLE_BUTTON ? ix : -1;
+            dim = b == 0 ? k : dim; min = b == 1 ? k : min; maj = b == 2 ? k : maj; six = b == 3 ? k : six;
+            m7 = b == 4 ? k : m7; M7 = b == 5 ? k : M7; nine = b == 6 ? k : nine;
+            if (role == CF_ROLE_ROOT && c4 < 0)
+                c4 = k;
+        }
+        CHECK(c4 == 7 && dim == 1 && min == 3 && maj == 5 && six == 0 && m7 == 2 && M7 == 4 && nine == 6,
+              "the block is F3..B3, the roots from C4 (%d)", c4);
+        down(c4);
+        NOTES("a root alone is a note", 60);
+        CHECK(C.out.single, "and single");
+        up(c4);
+        down(maj); down(c4);
+        NOTES("MAJ + C", 60, 64, 67);
+        down(M7);
+        NOTES("MAJ + M7 + C", 60, 64, 67, 71);
+        down(nine);
+        NOTES("MAJ + M7 + 9 + C", 60, 64, 67, 71, 74);
+        up(nine); up(M7); up(maj); up(c4);
+        down(min); down(maj); down(c4);
+        NOTES("MIN + MAJ: sus4", 60, 65, 67);
+        CHECK(C.out.buttons == 6u, "both lit (%x)", C.out.buttons);
+        down(m7);
+        NOTES("sus4 + m7", 60, 65, 67, 70);
+        up(m7); up(min); up(maj); up(c4);
+        down(dim); down(c4 + 2);
+        NOTES("DIM + D", 62, 65, 68);
+        up(dim); up(c4 + 2);
+        down(six); down(c4);
+        CHECK(C.out.n >= 2 && !C.out.single, "6 alone makes a chord (%s)", dump());
+        up(six); up(c4);
+
+        /* Key Mode: a bare root is the key's chord; a type over it for the moment */
+        setup(CF_ALG_ORCHID, CF_Q_BASIC, 0, CF_SC_MAJOR);
+        down(c4 + 2);
+        NOTES("C major, D alone: Dm", 62, 65, 69);
+        CHECK(!C.out.single, "a chord");
+        up(c4 + 2);
+        down(c4 + 7); down(m7);
+        NOTES("G + m7: G7", 67, 71, 74, 77);
+        up(m7); up(c4 + 7);
+
+        /* voicing and transposition */
+        setup(CF_ALG_ORCHID, CF_Q_OFF, 0, CF_SC_MAJOR);
+        C.voicing = 1;
+        down(maj); down(c4);
+        NOTES("voicing +1", 64, 67, 72);
+        up(c4); C.voicing = 3; down(c4);
+        NOTES("voicing +3: an octave", 72, 76, 79);
+        up(c4); C.voicing = -1; down(c4);
+        NOTES("voicing -1", 55, 60, 64);
+        up(c4); C.voicing = 0; C.transpose = 2; down(c4);
+        NOTES("transposed +2: D", 62, 66, 69);
+        up(c4); up(maj); C.transpose = 0;
+
+        /* split single notes */
+        G.single = CF_SN_MAKE(CF_SN_OCT, CF_SPLIT_DEF);
+        cf_chord_config(&C, &G);
+        down(c4);
+        NOTES("Split Octave: under the split an octave down", 48);
+        up(c4);
+        down(CF_SPLIT_DEF);
+        NOTES("over it as it is", 72);
+        up(CF_SPLIT_DEF);
+        G.single = CF_SN_MAKE(CF_SN_BASS, CF_SPLIT_DEF);
+        cf_chord_config(&C, &G);
+        down(c4);
+        CHECK(C.out.n == 0 && C.out.sbass == 60 && C.out.sounding, "Split Bass: the bass alone (%d, %d)", C.out.n, C.out.sbass);
+        down(CF_SPLIT_DEF);
+        CHECK(C.out.n == 1 && C.out.note[0] == 72 && C.out.sbass == 60, "and a note over it (%s)", dump());
+        up(c4); up(CF_SPLIT_DEF);
+        CHECK(!C.out.sounding && !C.out.sbass, "silence");
+    }
 
     printf("cf_chord: %d checks, %d failures\n", checks, fails);
     return fails != 0;

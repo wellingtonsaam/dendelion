@@ -20,7 +20,8 @@ enum {
     SCR_N
 };
 /* GLOBAL's pages in their order (0.7.2-rc51, the owner: OTG & BLE before Channels) */
-enum { GLO_DISPLAY, GLO_MIDI, GLO_OTG, GLO_CHANNELS, GLO_PLAY, GLO_RESET, GLO_NPAGE };
+/* (dendelion: the interface and the keys first) */
+enum { GLO_FACE, GLO_DISPLAY, GLO_MIDI, GLO_OTG, GLO_CHANNELS, GLO_PLAY, GLO_RESET, GLO_NPAGE };
 static const char *const SCR_NAME[SCR_N] = {"HOME", "CHORD", "ENVELOPE", "BASS", "SOUND", "GLOBAL", "EFFECTS",
                                              "ARPEGGIO", "METRONOME", "SAVE", "SEQUENCER",
                                              "PATTERN", "RHYTHM MACHINE"};
@@ -57,6 +58,7 @@ typedef struct {
     uint8_t click;               /* the metronome's sound (cf_out.c CF_CLICKS) */
     uint8_t backdrop;            /* what is behind the plant (FL_BD_*, GLO > Display) */
     cf_fx_t fx;                  /* the effects chain: its order, what is on, the values (FX; cf_fx.c) */
+    int8_t transpose;            /* (dendelion, in a padding byte) the P3 interface's KEY > TRANSPOSE, -24..24 */
     uint16_t snd[2];             /* the parts' sounds: indices in the one row (cf_sound.c) */
     /* (new fields go here, at the end: cf_settings.c reads an older, shorter record and keeps the defaults past it) */
     uint8_t retrig;              /* a chord changed under held keys (GLO > Play > RETRIG): CF_RT_WAIT a chord button
@@ -82,6 +84,8 @@ typedef struct {
     uint8_t boot_sound;          /* GLO > Display > BOOT SOUND: the chime with the intro */
     uint8_t level_chord, level_layer, level_drums;   /* the parts' P_LEVEL (the sequencer's tracks, K1; the bass's:
                                                       * bass_level) */
+    uint8_t p3;                  /* (dendelion, in a padding byte: 0 in a record from before) the interface and what
+                                  * goes with it: P3_* below */
     uint16_t snd_layer;          /* the LAYER's sound (part 2): its index in the chord sounds' row; 0xFFFF: the default */
     uint8_t ch_layer, ch_drums;  /* GLO > Channels: the sequencer's LAYER and DRUMS out on MIDI, 0..15 */
     uint8_t seq_hint;            /* the SEQUENCER's hints shown once (0.4, cf_sequi.c SQH_*): bit 0 after the first
@@ -96,7 +100,13 @@ typedef struct {
 #define CF_SET_MARK05 0xC5u    /* cs.mark: the record is 0.5's or later (out of 0.4.x's QUANT range, 0..2) */
 #define CF_INCH_ALL 1u         /* cs.in_ch: every channel; 2..17 channels 1..16 */
 
+/* cs.p3: bits 0-1 the bass's CF_BM_* under the P3 interface; bits 4-6 the KEYS the interface not shown keeps, its
+ * CF_ALG_* ^ CF_ALG_ORCHID (0: the Orchid's, P3's own); bit 7 the P3 interface (0: CoralFlower's) */
+#define P3_FACE 0x80u
+#define P3_OTHER(v) ((((v) >> 4) & 7u) ^ (uint32_t)CF_ALG_ORCHID)
+
 static cf_set_t cs;
+static int p3_on(void) { return (cs.p3 & P3_FACE) != 0u; }   /* the P3 interface is chosen */
 
 static void cs_defaults(cf_set_t *s)
 {
@@ -138,6 +148,8 @@ static void cs_defaults(cf_set_t *s)
     s->ch_drums = 9;                             /* (channel 10: General MIDI's drums) */
     s->seq_hint = 0;
     s->resume = 0;
+    s->transpose = 0;
+    s->p3 = 0;
 }
 
 /* --------------------------------------------------------- the UI's own --- */
@@ -177,7 +189,8 @@ typedef struct {
     uint8_t upd_left, upd_stub;  /* the update gesture's countdown (cf_shim.c cr_update_poll) */
     uint8_t edited[3];           /* a part's sound changed since it was loaded (SAVE keeps it): chord, bass, layer */
 } cf_ui_t;
-enum { POP_NONE, POP_SOUND_CHORD, POP_SOUND_BASS, POP_ALGO, POP_OCTAVE, POP_MSG, POP_SOUND_LAYER };
+enum { POP_NONE, POP_SOUND_CHORD, POP_SOUND_BASS, POP_ALGO, POP_OCTAVE, POP_MSG, POP_SOUND_LAYER,
+       POP_P3, POP_P3_VOICE, POP_P3_BASS };     /* (cf_p3.c) */
 static cf_ui_t cu;
 
 /* the plant */

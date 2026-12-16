@@ -43,6 +43,10 @@ typedef struct {
     uint8_t algo_oct;                            /* .. the algorithm (bits 0-1) and OCT + 3 (bits 2-4) they were under */
     uint16_t btns;                               /* .. the chord buttons (cf_chord_out_t.buttons) */
 } sq_ev_t;
+/* algo_oct: the algorithm's bits 0-1 in bits 0-1, its bit 2 (the Orchid keys) in bit 5; OCT + 3 in bits 2-4 (CoralFlower
+ * drops bit 5: there such a step, if it follows the key, plays as on Top) */
+#define SQ_AO(algo, oct) ((uint8_t)(((uint32_t)(algo) & 3u) | ((uint32_t)((oct) + 3) & 7u) << 2 | ((uint32_t)(algo) & 4u) << 3))
+#define SQ_AO_ALGO(ao) ((uint32_t)(((ao) & 3u) | ((ao) >> 3 & 4u)) < CF_NALGS ? ((ao) & 3u) | ((ao) >> 3 & 4u) : 0u)
 
 typedef struct {
     uint8_t bars;                                /* 0: empty (never written); else its first count of bars (how long
@@ -219,8 +223,9 @@ static int sq_resolve_now(cf_chord_t *c, const sq_ev_t *e, const cf_chord_cfg_t 
     uint32_t i;
     if (e->rootkey >= CF_NKEYS)
         return 0;
-    cfg.algo = (uint8_t)(e->algo_oct & 3u);
+    cfg.algo = (uint8_t)SQ_AO_ALGO(e->algo_oct);
     cfg.octave = (int8_t)(((e->algo_oct >> 2) & 7u) - 3);
+    cfg.single = 0;                              /* (the split is the hands': a take of it plays as written) */
     cf_chord_init(c, &cfg);
     for (k = 0; k < CF_NKEYS; k++)               /* the buttons, then the root: the chord, not a bare note */
         if (cf_key_role(cfg.algo, k, &idx) == CF_ROLE_BUTTON && ((e->btns >> idx) & 1u))

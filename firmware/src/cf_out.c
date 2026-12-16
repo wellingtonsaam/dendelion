@@ -738,8 +738,14 @@ static void cf_apply(const cf_ev_in_t *e)
         else if (e->a == 5)
             sqp_rec_stop();
         else if (e->a == 6) {                    /* (a take from HOME: into a new pattern, 8 bars at most) */
-            sqp_rec_start(e->b, (uint32_t)e->v);
-            sqp.rlim = SQ_BARS;
+            uint32_t v = (uint32_t)e->v, lim = (v >> 4) & 15u;   /* (its track; bars at most, 0 all; bit 8: no count-in) */
+            sqp_rec_start(e->b, v & 15u);
+            sqp.rlim = (uint8_t)(lim && lim < SQ_BARS ? lim : SQ_BARS);
+            if ((v & 0x100u) && sqp.cin) {
+                sqp.cin = 0;
+                if (!cf_clock_external())
+                    sqp_now();
+            }
         } else if (e->a == 7) {                  /* (its tracks' bars changed: each track's bar read again) */
             if (sqp.on)
                 sqp_bars();
@@ -759,7 +765,7 @@ static void cf_apply(const cf_ev_in_t *e)
         } else if (e->a == 3)
             dmp_rec_in(e->b, (uint32_t)e->v);
         else if (e->a == 4)
-            dmp_take_over(e->b);
+            dmp_take_over(e->b, (uint32_t)e->v);
         else if (e->a == 5)
             dmp.rin = 0;
         else

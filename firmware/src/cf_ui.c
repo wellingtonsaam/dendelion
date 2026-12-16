@@ -33,6 +33,7 @@ static void snd_num(uint32_t idx, char *b);
 static const char CF_NAME_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.+#/";   /* (SAVE: a name's letters) */
 
 /* -------------------------------------------------------- the engine --- */
+static int8_t p3_voicing, p3_bassv;             /* (cf_p3.c: 0 under CoralFlower's interface) */
 static uint8_t sq_live_part(void);              /* (cf_sequi.c) */
 static uint8_t sq_live_bass(void);              /* (cf_sequi.c) */
 static uint8_t sq_keys_arp(void);               /* (cf_sequi.c: the keys' ARP, a track's own while it is open) */
@@ -40,6 +41,12 @@ static void cf_send_config(void)                 /* the chord settings -> the au
 {
     fm1_irq_off();
     cfc_shadow = cs.chord;
+    if (!p3_on())
+        cfc_shadow.single = 0;                   /* (the split's page is the P3 interface's) */
+    cfp_cfg.bass_mode = (uint8_t)(p3_on() ? cs.p3 & 3u : 0u);
+    cfp_cfg.transpose = (int8_t)(p3_on() ? cs.transpose : 0);
+    cfp_cfg.voicing = p3_voicing;
+    cfp_cfg.bass_voicing = p3_bassv;
     cfp_cfg.glide_always = cs.glide_always;
     cfp_cfg.vel = cs.vel;
     cfp_cfg.bass_on = cs.bass_on;
@@ -161,7 +168,10 @@ static void cf_bt_poll(void)
 
 /* --------------------------------------------------------------- knobs --- */
 static const char *const Q_NAME[3] = {"Off", "Basic", "Full"};
-static const char *const ALG_NAME[CF_NALGS] = {"Top", "Top Lock", "Side", "Side Lock"};
+static const char *const ALG_NAME[CF_NALGS] = {"Top", "Top Lock", "Side", "Side Lock", "Orchid"};
+/* the order the knobs turn through: the Lock variants first (the owner's order); the stored ids stay CF_ALG_* */
+static const uint8_t ALG_ORDER[CF_NALGS] = {CF_ALG_TOP_LOCK, CF_ALG_TOP, CF_ALG_SIDE_LOCK, CF_ALG_SIDE, CF_ALG_ORCHID};
+static uint32_t alg_step(uint32_t algo, int d);
 
 static void kfmt(char *b, uint32_t n, const char *s) { str_cpy(b, s, n); }
 static void kint(char *b, int v, const char *unit)
@@ -223,9 +233,20 @@ static cf_form_t *sel_form(void)
     return &cs.chord.side[cu.sel_btn < CF_SIDE_NBTN ? cu.sel_btn : 0];
 }
 
+static uint32_t alg_step(uint32_t algo, int d)   /* d places on in ALG_ORDER (at an end: it stays) */
+{
+    int at = 0;
+    while (at < CF_NALGS - 1 && ALG_ORDER[at] != algo)
+        at++;
+    return ALG_ORDER[clampi(at + d, 0, CF_NALGS - 1)];
+}
+#include "cf_p3.c"                               /* (the P3 interface's pages: dendelion) */
+
 static void ui_knob_info(int k, cf_knob_t *o)
 {
     o->bar = -1;
+    if (p3_knob_info(k, o))
+        return;
     switch (cu.scr) {
     case SCR_HOME:
         switch (k) {
@@ -376,6 +397,10 @@ static void ui_knob_info(int k, cf_knob_t *o)
     case SCR_SQED: sq_knob_info(k, o); break;
     case SCR_GLO:
         switch (cu.page[SCR_GLO]) {
+        case GLO_FACE: /* Interface: which, the keys' layout (each interface keeps its own) */
+            if (k == 0) { kfmt(o->name, 12, "MODE"); kfmt(o->val, 14, p3_on() ? "P3 v2" : "Coral Flower"); }
+            if (k == 1) { kfmt(o->name, 12, "KEYS"); kfmt(o->val, 14, ALG_NAME[cs.chord.algo % CF_NALGS]); }
+            break;
         case GLO_OTG: /* independent USB port role and Bluetooth link */
             if (k == 0) {
                 kfmt(o->name, 12, "OTG");
@@ -463,6 +488,8 @@ static void cf_xnotes_up_all(void);              /* (below: the outside notes he
 static void ui_knob_turn(int k, int d)
 {
     CFU_ENCODER(3u + (uint32_t)k, d);
+    if (p3_knob_turn(k, d))
+        return;
     cu.knob_ms[k] = cu.now ? cu.now : 1u;
     cu.knob_last = (uint8_t)k;
     switch (cu.scr) {
@@ -618,6 +645,15 @@ static void ui_knob_turn(int k, int d)
     case SCR_SQED: sq_knob_turn(k, d); break;
     case SCR_GLO:
         switch (cu.page[SCR_GLO]) {
+        case GLO_FACE:
+            if (k == 0) {
+                p3_switch(d > 0);
+            } else if (k == 1) {
+                cs.chord.algo = (uint8_t)alg_step(cs.chord.algo, d);
+                cu.sel_btn = cs.chord.algo >= CF_ALG_SIDE ? 0u : sel_first();
+                cf_send_config();
+            }
+            break;
         case GLO_OTG:
             cf_bt_hold = 0;                      /* a new choice cancels an in-flight confirmation */
             if (k == 0) cf_usb_host_set((uint32_t)(d > 0));
@@ -748,6 +784,8 @@ static void cv_turned(int d)
 static void ui_select(int d)                     /* SELECT: the bass sound, or a screen's page */
 {
     CFU_ENCODER(0u, d);
+    if (p3_select(d))
+        return;
     if (cu.scr == SCR_DRUM) {                    /* the drum machine: the rhythm (OCT+ held: the pattern it goes into) */
         if (dmc.down)
             dm_copy_turn(d);
@@ -822,6 +860,8 @@ static void ui_select(int d)                     /* SELECT: the bass sound, or a
 static void ui_presets(int d)                    /* PRESETS: the chord sound (a sequencer's track open: its sound) */
 {
     CFU_ENCODER(2u, d);
+    if (p3_presets(d))
+        return;
     if (dm_holding()) {                          /* (EDIT held in DRUMS: a rhythm for them, cf_dmui.c) */
         dm_hold_turn(d);
         return;
@@ -839,6 +879,8 @@ static void ui_presets(int d)                    /* PRESETS: the chord sound (a 
 static void ui_algo(int d)                       /* ALGORITHM: the chord algorithm (FX: moves the effect) */
 {
     CFU_ENCODER(1u, d);
+    if (p3_algo(d))
+        return;
     if (cu.scr == SCR_FX) {
         cfx_move(d);
         return;
@@ -848,14 +890,9 @@ static void ui_algo(int d)                       /* ALGORITHM: the chord algorit
         sq_pick(d);
         return;
     }
-    {   /* ALGORITHM turns through the Lock variants first (the owner's order): Top Lock, Top, Side Lock, Side. The
-         * stored ids stay CF_ALG_*: only the knob's order is this one. */
-        static const uint8_t ORDER[CF_NALGS] = {CF_ALG_TOP_LOCK, CF_ALG_TOP, CF_ALG_SIDE_LOCK, CF_ALG_SIDE};
-        int at = 0;
-        while (at < CF_NALGS - 1 && ORDER[at] != cs.chord.algo)
-            at++;
-        cs.chord.algo = ORDER[clampi(at + d, 0, CF_NALGS - 1)];
-    }
+    cs.chord.algo = (uint8_t)alg_step(cs.chord.algo, d);
+    if (cs.chord.algo == CF_ALG_ORCHID && cu.scr == SCR_SEL)
+        ui_open(SCR_HOME);                       /* (its chords are fixed: nothing to edit) */
     cu.sel_btn = cs.chord.algo >= CF_ALG_SIDE ? 0u : sel_first();
     cf_send_config();
     cf_pop(POP_ALGO, 1400);
@@ -986,6 +1023,8 @@ static void ui_button(uint32_t b)
         cf_reset_save();
         return;
     }
+    if (!cfr.fin && p3_button(b))
+        return;
     if (cfr.fin && b != B_SAVE) {                /* (the last question: any other button says no) */
         cfr.fin = cfr.arm = 0;
         cf_message("Reset cancelled");
@@ -1088,6 +1127,8 @@ static void ui_button(uint32_t b)
     case B_SCL:                                  /* (the drum machine: SEL takes the rhythm's own KIT and SWING back) */
         if (cu.scr == SCR_DRUM)
             dm_sel();
+        else if (cs.chord.algo == CF_ALG_ORCHID)
+            cf_message("The Orchid's chords are fixed");
         else
             ui_open(SCR_SEL);
         break;
@@ -1357,6 +1398,8 @@ static void ui_note_key(int key, int down) { ui_note_key_aged(key, down, -1); }
 static void ui_note_key_aged(int key, int down, int age_ms)   /* age_ms: -1 the scan's (CF_KEY_T0) */
 {
     int idx;
+    if (p3_key(key, down))                       /* (the P3 interface's drum pads) */
+        return;
     if (sq_key(key, down))                       /* (DRUMS: the keys pick the drum and set the steps) */
         return;
     if (cu.scr == SCR_EDIT && cf_key_is_upper(key)) {   /* EDIT: OP1..OP6 PIT GLO pick, MONO / POLY: bass / chords */
@@ -1530,6 +1573,7 @@ static void cf_ui_input(void)
     cf_reset_poll();
     cf_bt_poll();
     cf_rec_poll();
+    p3_poll();
     sq_glo_poll();
     sq_write_poll();
     sq_rec_poll();
@@ -1604,6 +1648,8 @@ static void ui_keycap(int key, cf_keycap_t *o)
             str_cpy(o->top, "HOLD", 8);          /* (the Off form's key: HOLD since 0.5, lit while on) */
         else
             cf_form_label(f, o->top);
+        if (cs.chord.algo == CF_ALG_ORCHID && idx == 4)
+            str_cpy(o->top, "m7", 8);            /* (the Orchid's own print) */
         /* held and in the chord: pressed; latched (Lock): lit; held but left out of the chord (a minor button with
          * a major one, cf_chord.c cfc_used): plain, so it plainly does not count */
         o->style = down && on ? KC_DOWN : on ? KC_ON : KC_BTN;
@@ -1746,6 +1792,8 @@ static void cf_leds(void)
                                            B_SEQ, B_SEQ, B_SEQ};
     const cf_chord_out_t *out = &cf_sn.out;
     uint32_t k, blink = (cu.now / 250u) & 1u, sq = sq_screen(cu.scr), rm = cu.scr == SCR_DRUM;
+    if (p3_leds(lit, mid, dim, faint))
+        goto octaves;
     /* buttons: the open screen lit, the others dim; PLAY with the beat. The sequencer: only what works there is up
      * (HOME, SEQ, GLO here; EDIT, SAVE, SEL, PLAY, REC below); the other screens' buttons do nothing there, dark */
     for (k = 0; k < SCR_N; k++)                  /* (the rhythm machine: as the sequencer, cf_dmui.c) */
@@ -1801,6 +1849,7 @@ static void cf_leds(void)
     if (cu.arp_on && !sq && !rm)                        /* the arpeggiator plays: ARP lit wherever it opens (not on the
                                                   * sequencer: it does nothing there) */
         cf_led(lit, panel.btn[B_ARP], 1);
+octaves:
     cf_led(cs.chord.octave < 0 ? (cs.chord.octave < -1 ? lit : mid) : faint, panel.btn[B_OCTDN], 1);
     cf_led(cs.chord.octave > 0 ? (cs.chord.octave > 1 ? lit : mid) : faint, panel.btn[B_OCTUP], 1);
     /* keys: held lit; the effective chord buttons lit, the others faint; the chord's root mid; the scale dim */

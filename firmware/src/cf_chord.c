@@ -37,6 +37,11 @@ int cf_key_role(int algo, int key, int *index)
             *index = 3 + idx;
         return CF_ROLE_BUTTON;
     }
+    if (up && idx == CF_NUPPER - 1 && (algo == CF_ALG_SIDE || algo == CF_ALG_SIDE_LOCK)) {
+        if (index)
+            *index = CF_SIDE_HOLD;
+        return CF_ROLE_BUTTON;
+    }
     if (index)
         *index = key;
     return CF_ROLE_ROOT;
@@ -75,19 +80,45 @@ int cf_key_root_note(const cf_chord_cfg_t *cfg, int key)
     return cfc_clampi(n + 12 * (cfg->octave + CF_OCT_BASE), 0, 127);
 }
 
+int cf_chord_root_note(const cf_chord_t *c, int key)
+{
+    int n = cf_key_root_note(&c->cfg, key);
+    return n < 0 ? n : cfc_clampi(n + c->transpose, 0, 127);
+}
+
 static const cf_form_t OFF_FORM = {CF_T_NONE, CF_OFF_ADD, 0, 0};
+/* the Orchid's chord block: DIM MIN MAJ over 6 m7 M7 9 */
+static const cf_form_t ORCHID[CF_SIDE_NBTN] = {
+    {CF_T_DIM, 0, 0, 0}, {CF_T_MIN, 0, 0, 0}, {CF_T_MAJ, 0, 0, 0},
+    {CF_T_NONE, CF_A_6, 0, 0}, {CF_T_NONE, CF_A_b7, 0, 0}, {CF_T_NONE, CF_A_7, 0, 0}, {CF_T_NONE, CF_A_9, 0, 0},
+};
+static const cf_form_t ORCHID_SUS = {CF_T_SUS4, 0, 0, 0};
+#define ORCHID_MIN 1
+#define ORCHID_MAJ 2
+#define ORCHID_SUS_BITS ((1u << ORCHID_MIN) | (1u << ORCHID_MAJ))
+static int cfc_is_sus(const cf_chord_cfg_t *g, uint32_t use)   /* MIN and MAJ together */
+{
+    return g->algo == CF_ALG_ORCHID && (use & ORCHID_SUS_BITS) == ORCHID_SUS_BITS;
+}
 
 const cf_form_t *cf_button_form(const cf_chord_cfg_t *cfg, int btn)
 {
     if (cfc_is_top(cfg->algo))
         return &cfg->top[btn >= 0 && btn < CF_TOP_NBTN ? btn : 0];
+    if (cfg->algo == CF_ALG_ORCHID)
+        return &ORCHID[btn >= 0 && btn < CF_SIDE_NBTN ? btn : 0];
+    if (btn == CF_SIDE_HOLD)
+        return &OFF_FORM;
     return &cfg->side[btn >= 0 && btn < CF_SIDE_NBTN ? btn : 0];
 }
 
 /* Off is a form, not a place: the Top button that holds it is HOLD (since 0.5; it played single notes before),
- * wherever it is (the default puts it on the last upper key; a settings record from before keeps it on the first) */
+ * wherever it is (the default puts it on the last upper key; a settings record from before keeps it on the first).
+ * In Side it is a place: always the last upper key */
 int cf_is_off(const cf_chord_cfg_t *cfg, int btn)
 {
+    if (cfg->algo == CF_ALG_SIDE || cfg->algo == CF_ALG_SIDE_LOCK)
+        return btn == CF_SIDE_HOLD;
     return cfc_is_top(cfg->algo) && btn >= 0 && btn < CF_TOP_NBTN && cfg->top[btn].add == CF_OFF_ADD;
 }
 
@@ -123,6 +154,7 @@ void cf_chord_defaults(cf_chord_cfg_t *cfg)
     cfg->tonic = 0;
     cfg->scale = CF_SC_MAJOR;
     cfg->octave = 0;
+    cfg->single = 0;
     for (i = 0; i < CF_TOP_NBTN; i++)
         cfg->top[i] = TOP[i];
     for (i = 0; i < CF_SIDE_NBTN; i++)
@@ -239,6 +271,8 @@ static uint16_t cfc_used(const cf_chord_t *c, uint16_t eff, int nb)
             order[j + 1] = order[j];
         order[j + 1] = v;
     }
+    if (cfc_is_sus(&c->cfg, eff))
+        return eff;                              /* (a sus: both lit) */
     for (i = 0; i < nh; i++)
         held[i] = *cf_button_form(&c->cfg, order[i]);
     f = cf_merge_forms(held, nh);
@@ -271,7 +305,9 @@ static int cfc_resolve(cf_chord_t *c)
     off = cfc_is_top(g->algo) ? cfc_off_mask(g) : 0u;
     /* single notes: Off held, or no chord button at all (the owner's rule, 2026-10-15: keys alone play notes, as many
      * as are held; a chord sounds only while a chord button is down, or latched in Lock) */
-    o.single = (uint8_t)((use & off) != 0 || use == 0);
+    /* (the Orchid keys under a key: a root alone is the key's chord) */
+    o.single = (uint8_t)((use & off) != 0 || (use == 0 && !(g->algo == CF_ALG_ORCHID && g->quantize != CF_Q_OFF)));
+    o.sbass = 0;
     o.buttons = (eff & off) ? eff : cfc_used(c, eff, nb);
     o.sounding = c->nroots > 0;
     o.hold = c->hold;
@@ -280,7 +316,14 @@ static int cfc_resolve(cf_chord_t *c)
     } else if (o.single) {
         int k = 0, j;
         for (i = 0; i < c->nroots && k < CF_MAX_NOTES; i++) {
-            int nt = cf_key_root_note(g, c->root_key[i]);
+            int nt = cf_chord_root_note(c, c->root_key[i]), low = g->algo == CF_ALG_ORCHID &&
+                     c->root_key[i] < (int)CF_SN_SPLIT(g->single);
+            if (low && CF_SN_MODE(g->single) == CF_SN_OCT && nt >= 12)
+                nt -= 12;
+            if (low && CF_SN_MODE(g->single) == CF_SN_BASS) {
+                o.sbass = (uint8_t)(nt > 0 ? nt : 0);
+                continue;
+            }
             for (j = 0; j < k && o.note[j] != nt; j++)
                 ;
             if (nt >= 0 && j == k)
@@ -288,7 +331,7 @@ static int cfc_resolve(cf_chord_t *c)
         }
         cfc_sort_u8(o.note, k);
         o.n = (uint8_t)k;
-        o.root_note = (uint8_t)cf_key_root_note(g, c->root_key[c->nroots - 1]);
+        o.root_note = (uint8_t)cf_chord_root_note(c, c->root_key[c->nroots - 1]);
         o.root_pc = (uint8_t)(o.root_note % 12);
         o.mask = 1u;
         o.type = CF_T_NONE;
@@ -297,7 +340,7 @@ static int cfc_resolve(cf_chord_t *c)
         o.form = OFF_FORM;
     } else {
         cf_form_t held[CF_TOP_NBTN], f;
-        int order[CF_TOP_NBTN], nh = 0, b, j, base, inv;
+        int order[CF_TOP_NBTN], nh = 0, b, j, base, inv, tonic = (g->tonic + c->transpose + 120) % 12;
         uint32_t mask;
         /* the buttons in press order, oldest first */
         for (b = 0; b < nb; b++)
@@ -309,14 +352,17 @@ static int cfc_resolve(cf_chord_t *c)
                 order[j + 1] = order[j];
             order[j + 1] = v;
         }
-        for (i = 0; i < nh; i++)
-            held[i] = *cf_button_form(g, order[i]);
-        f = cf_merge_forms(held, nh);
-        o.root_note = (uint8_t)cf_key_root_note(g, c->root_key[c->nroots - 1]);
+        for (i = j = 0; i < nh; i++) {           /* (a sus is one form: in MIN's place, MAJ left out) */
+            if (cfc_is_sus(g, use) && order[i] == ORCHID_MAJ)
+                continue;
+            held[j++] = cfc_is_sus(g, use) && order[i] == ORCHID_MIN ? ORCHID_SUS : *cf_button_form(g, order[i]);
+        }
+        f = cf_merge_forms(held, j);
+        o.root_note = (uint8_t)cf_chord_root_note(c, c->root_key[c->nroots - 1]);
         o.root_pc = (uint8_t)(o.root_note % 12);
         if (f.type == CF_TYPE_DEFAULT) {
             mask = g->quantize == CF_Q_OFF ? cf_form_mask(&(cf_form_t){CF_T_MAJ, 0, 0, 0})
-                                           : cf_diatonic_mask(g->scale, g->tonic, o.root_pc, 3);
+                                           : cf_diatonic_mask(g->scale, tonic, o.root_pc, 3);
             {
                 cf_form_t only_adds = {CF_T_NONE, f.add, 0, 0};
                 mask |= cf_form_mask(&only_adds);
@@ -325,7 +371,7 @@ static int cfc_resolve(cf_chord_t *c)
             mask = cf_form_mask(&f);
         }
         if (g->quantize == CF_Q_FULL || (g->quantize == CF_Q_BASIC && f.type == CF_TYPE_DEFAULT && f.add))
-            mask = cf_mask_snap(mask, o.root_pc, g->scale, g->tonic);
+            mask = cf_mask_snap(mask, o.root_pc, g->scale, tonic);
         base = o.root_note;
         inv = f.inv < 0 ? 0 : f.inv;
         if (f.inv == CF_INV_AUTO) {
@@ -339,6 +385,19 @@ static int cfc_resolve(cf_chord_t *c)
                 inv = a;
             }
         }
+        if (c->voicing) {                        /* (each step an inversion more: past the last one, an octave) */
+            int8_t t[12];
+            int nt = cf_mask_tones(mask, t), v = inv + c->voicing;
+            while (nt > 0 && v < 0)
+                v += nt, base -= 12;
+            while (nt > 0 && v >= nt)
+                v -= nt, base += 12;
+            while (base < 0)
+                base += 12;
+            while (base > 115)
+                base -= 12;
+            inv = v;
+        }
         o.n = (uint8_t)cf_voice(base, mask, inv, o.note);
         o.mask = mask;
         o.type = (uint8_t)cf_mask_type(mask);
@@ -347,7 +406,7 @@ static int cfc_resolve(cf_chord_t *c)
         o.form = f;
     }
     changed = o.sounding != old->sounding || o.single != old->single || o.n != old->n ||
-              o.bass_pc != old->bass_pc || o.buttons != old->buttons || o.hold != old->hold;
+              o.bass_pc != old->bass_pc || o.sbass != old->sbass || o.buttons != old->buttons || o.hold != old->hold;
     for (i = 0; !changed && i < o.n; i++)
         changed = o.note[i] != old->note[i];
     if (changed)
@@ -367,7 +426,7 @@ void cf_chord_config(cf_chord_t *c, const cf_chord_cfg_t *cfg)
         c->held = c->gesture = c->locked = 0;
         c->toggle = 0;
         c->nroots = 0;
-        c->hold = 0;                              /* (Side has no HOLD key: nothing held over) */
+        c->hold = 0;                              /* (the keys change places: nothing held over) */
     }
     c->cfg = *cfg;
     cfc_resolve(c);

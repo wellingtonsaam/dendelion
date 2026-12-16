@@ -304,7 +304,8 @@ static void seq_sanitize_fuzz(void)
                 CHECK(e->len >= 1 && e->pos < 7u * SQ_UB && e->root < 12 && !(e->mask & ~0xfffu),
                       "fuzz event timing and chord");
                 CHECK(e->note[0] <= 127 && !(e->btns & ~((1u << CF_TOP_NBTN) - 1u)), "fuzz first note and buttons");
-                CHECK(!(e->algo_oct & ~31u) && (e->algo_oct >> 2) <= 6, "fuzz recorded algorithm and octave");
+                CHECK(!(e->algo_oct & ~63u) && ((e->algo_oct >> 2) & 7u) <= 6 && SQ_AO_ALGO(e->algo_oct) < CF_NALGS,
+                      "fuzz recorded algorithm and octave");
                 for (unsigned n = 0; n < e->n; n++) CHECK(e->note[n] <= 127, "fuzz active note range");
                 for (unsigned n = 0; n < e->nb; n++) CHECK(e->bass[n] <= 127, "fuzz active bass range");
             }

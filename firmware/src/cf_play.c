@@ -69,7 +69,12 @@ typedef struct {
     uint8_t notes_in;           /* GLO > MIDI > NOTES IN (CF_NI_*): notes in play the parts directly
                                  * (Direct), else they go to the UI as the FM-1's keys or as roots (cf_out.c cf_xq) */
     uint8_t in_ch;              /* .. the channel those two take notes from: 0 every one, 1..16 (GLO > MIDI > IN CH) */
+    /* (dendelion, the P3 interface: all 0 under CoralFlower's) */
+    uint8_t bass_mode;          /* CF_BM_*: which keys the bass plays with */
+    int8_t bass_voicing;        /* the bass on another note of the chord, up or down */
+    int8_t voicing, transpose;  /* cf_chord_t's */
 } cf_play_cfg_t;
+enum { CF_BM_CHORDS, CF_BM_UNISON, CF_BM_SINGLE, CF_BM_SOLO, CF_BM_N };   /* the Orchid's Bass Behaviour */
 
 /* the beat grid the arpeggiator locks to while the metronome's clock runs (cf_out.c cfm_tick writes it): on, where it
  * is in 1/24 beats (a MIDI clock's pulses), gen: + 1 when it starts again from beat 1 */
@@ -81,6 +86,8 @@ static cf_chord_cfg_t cfc_shadow;                    /* the UI's copy; CFE_CONFI
 static cf_play_cfg_t cfp_cfg = {0, 0, 100, 1, 0, 0, 1, 0, 1, 0, 0, CF_ARP_DEFAULT, 120, CF_LOOP_DEFAULT, 0};
 static uint8_t cfp_cp;                               /* the part the keys' chords sound on now (cfp_cfg.cpart, taken
                                                      * at a CFE_CONFIG with the notes let go) */
+static int8_t cfp_bv;                                /* .. the bass's voicing, its mode, as they play now */
+static uint8_t cfp_bm;
 static uint8_t cfp_bo;                               /* .. the bass alone (cfp_cfg.bass_only, taken likewise) */
 
 static struct {
@@ -372,15 +379,47 @@ static void cfp_change(uint32_t part, uint8_t *old, uint8_t *pn, const uint8_t *
 #include "cf_arp.c"                                  /* (the arpeggiator: cfa_chord, cfa_tick, cfa_config) */
 
 /* the bass notes of a chord (the keys' model's, or a sequencer step's); _calc: whatever HOME's bass switch says */
+static int cfp_split_bass(void)                      /* Split Bass: the bass is played by hand, under the split */
+{
+    return cfc.cfg.algo == CF_ALG_ORCHID && CF_SN_MODE(cfc.cfg.single) == CF_SN_BASS;
+}
+/* the chord part says nothing: Solo, or Bass single notes under a key alone (the bass on, not split) */
+static int cfp_mute(const cf_chord_out_t *o)
+{
+    return cfp_cfg.bass_on && !(o->single && cfp_split_bass()) &&
+           (cfp_cfg.bass_mode == CF_BM_SOLO || (cfp_cfg.bass_mode == CF_BM_SINGLE && o->single));
+}
 static int cfp_bass_calc(const cf_chord_out_t *o, uint8_t out[2])
 {
     int n = 0, b;
+    if (o->sounding && o->single && (o->sbass || (cfp_cfg.bass_mode != CF_BM_CHORDS && !cfp_split_bass()))) {
+        b = o->sbass ? o->sbass : o->root_note;      /* (a key alone: its note; Unison: at its own pitch) */
+        b += cfp_cfg.bass_mode == CF_BM_UNISON && !o->sbass ? 0 : 12 * cfp_cfg.bass_oct - 12;
+        while (b < 12)
+            b += 12;
+        out[0] = (uint8_t)b;
+        return 1;
+    }
     if (!o->sounding || o->single || o->bass_pc < 0)
         return 0;
     /* an octave under the root as played (the owner's 0), so the bass goes the way the keys go (it used to sit in
      * C2 .. B2 by pitch class: B up to C fell eleven semitones); a bass degree other than the root: its nearest note */
     b = (int)o->root_note - 12 + 12 * cfp_cfg.bass_oct;
     b += ((o->bass_pc - (b % 12 + 12) % 12 + 18) % 12) - 6;
+    if (cfp_cfg.bass_voicing) {                      /* (so many notes of the chord up or down from there) */
+        int8_t t[12];
+        int k, nt, v = cfp_cfg.bass_voicing, at = (o->bass_pc - o->root_pc + 12) % 12;
+        nt = cf_mask_tones((o->mask | o->mask >> 12) & 0xFFFu, t);
+        for (k = 0; k < nt && t[k] != at; k++)
+            ;
+        if (k < nt) {
+            b -= t[k];
+            v += k;
+            while (v < 0)
+                v += nt, b -= 12;
+            b += 12 * (v / nt) + t[v % nt];
+        }
+    }
     while (b < 12)                                   /* (only the MIDI range folds it: a fold is a jump) */
         b += 12;
     while (b > 96)
@@ -392,7 +431,7 @@ static int cfp_bass_calc(const cf_chord_out_t *o, uint8_t out[2])
 }
 static int cfp_bass_notes_of(const cf_chord_out_t *o, uint8_t out[2])
 {
-    return cfp_cfg.bass_on ? cfp_bass_calc(o, out) : 0;
+    return cfp_cfg.bass_on || (o->single && o->sbass) ? cfp_bass_calc(o, out) : 0;
 }
 static int cfp_bass_notes(uint8_t out[2]) { return cfp_bass_notes_of(&cfc.out, out); }
 /* the keys on the sequencer's BASS: its bass alone; a single note (no chord): that note, as the track writes it */
@@ -451,7 +490,7 @@ static void cfp_sync(int how)
 {
     const cf_chord_out_t *o = &cfc.out;
     uint8_t nb[2];
-    int m = o->sounding && !cfp_bo ? o->n : 0;   /* (the bass alone: no chord) */
+    int m = o->sounding && !cfp_bo && !cfp_mute(o) ? o->n : 0;   /* (the bass alone: no chord) */
     int mb = cfp_cp ? 0 : cfp_bo ? cfp_bass_alone(nb) : cfp_bass_notes(nb);   /* (the LAYER: no bass) */
     /* RETRIG Off: a chord changed while the last one still sounds under held keys (another chord button, another
      * root) moves its voices there with no new attack, at the Glide time (0: at once) */
@@ -545,6 +584,14 @@ static void cfp_config(void)                         /* CFE_CONFIG: the UI's set
         cfp_bo = cfp_cfg.bass_only;
     }
     cfc.keep = cfp_cfg.retrig == CF_RT_WAIT;
+    if (cfc.voicing != cfp_cfg.voicing || cfc.transpose != cfp_cfg.transpose || cfp_bv != cfp_cfg.bass_voicing ||
+        cfp_bm != cfp_cfg.bass_mode) {
+        cfc.voicing = cfp_cfg.voicing;
+        cfc.transpose = cfp_cfg.transpose;
+        cfp_bv = cfp_cfg.bass_voicing;
+        cfp_bm = cfp_cfg.bass_mode;
+        cfp.serial = cfc.out.serial - 1u;            /* (heard at once, under the keys held) */
+    }
     cf_chord_config(&cfc, &cfc_shadow);
     cfa_config(cfc.out.sounding);
     if (cfa.on != was) {                             /* ARP switched: part 0's notes go to the arpeggiator, or back */

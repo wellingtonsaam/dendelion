@@ -95,7 +95,7 @@ int main(int argc,char **argv) {
     tap(EMU_B_SEQ);tap(EMU_B_SEQ);tap(EMU_B_EDIT);
     web_keys(1u<<7);pump(40);web_keys(0);pump(100);
     CHECK(sq_st.pat[0].nev==1,"panel creates a stored pattern to guard against free-run");
-    tap(EMU_B_HOME);tap(EMU_B_GLO);web_enc(EMU_E_SELECT,1);pump(40);web_enc(EMU_E_K2,1);pump(40);
+    tap(EMU_B_HOME);tap(EMU_B_GLO);web_enc(EMU_E_SELECT,GLO_MIDI);pump(40);web_enc(EMU_E_K2,1);pump(40);
     CHECK(cs.clock_in==1&&cfp_cfg.clock_in,"GLO MIDI CLOCK In selected by the actual panel controls");
     tap(EMU_B_HOME);tap(EMU_B_ARP);web_enc(EMU_E_K1,1);pump(40);
     cs.bpm=120;cs.arp.rate=6;cs.arp.gate=50;cs.arp.swing=50;cs.bass_on=0;cs.midi_out=1;

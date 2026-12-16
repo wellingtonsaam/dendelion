@@ -20,12 +20,24 @@
 #define CF_NLOWER 16
 #define CF_TOP_NBTN 11          /* algorithm Top: every upper key; button 0 is Off */
 #define CF_SIDE_NBTN 7          /* algorithm Side: upper keys 0-2, lower keys 0-3 */
+#define CF_SIDE_HOLD CF_SIDE_NBTN /* (dendelion) .. and the last upper key is HOLD, as in Top: a button past the forms,
+                                 * so the settings record is as it was (the Orchid keys have none) */
 #define CF_MAX_NOTES 12
 #define CF_MAX_ROOTS 16
 #define CF_KEY_EXT 32           /* a root from outside (0.5, NOTES IN Roots): key CF_KEY_EXT + its MIDI note, a root at
                                  * that pitch (OCT moves it; Quantize snaps it as the Side piano does) */
 
-enum { CF_ALG_TOP = 0, CF_ALG_TOP_LOCK, CF_ALG_SIDE, CF_ALG_SIDE_LOCK, CF_NALGS };
+enum { CF_ALG_TOP = 0, CF_ALG_TOP_LOCK, CF_ALG_SIDE, CF_ALG_SIDE_LOCK,
+       CF_ALG_ORCHID,           /* (dendelion) the Orchid's own keys, fixed: upper DIM MIN MAJ, lower 6 m7 M7 9; MIN and
+                                 * MAJ together a sus4. Under a key (Quantize on) a root alone plays the key's chord */
+       CF_NALGS };
+/* (dendelion) single notes under the Orchid keys: cfg.single = mode | (split ^ CF_SPLIT_DEF) << 2, so a record from
+ * before (0) is Full with the default split. split: the first key of the upper side, 8..26 */
+enum { CF_SN_FULL = 0, CF_SN_OCT, CF_SN_BASS, CF_SN_N };
+#define CF_SPLIT_DEF 19u        /* C5 */
+#define CF_SN_MODE(s) ((s) & 3u)
+#define CF_SN_SPLIT(s) ((((s) >> 2) & 31u) ^ CF_SPLIT_DEF)
+#define CF_SN_MAKE(m, sp) ((uint8_t)((m) | (((sp) ^ CF_SPLIT_DEF) & 31u) << 2))
 enum { CF_Q_OFF = 0, CF_Q_BASIC, CF_Q_FULL };
 enum { CF_ROLE_NONE = 0, CF_ROLE_ROOT, CF_ROLE_BUTTON };
 #define CF_TYPE_DEFAULT 0xFFu   /* a merged form with no type of its own: the scale's chord, or major */
@@ -36,6 +48,7 @@ typedef struct {
     uint8_t tonic;              /* pitch class 0..11 (Key) */
     uint8_t scale;              /* CF_SC_* */
     int8_t octave;              /* OCT- / OCT+: -3..3 */
+    uint8_t single;             /* CF_SN_*, the split (in what was the record's padding byte) */
     cf_form_t top[CF_TOP_NBTN]; /* the button whose form is Off (add CF_OFF_ADD) is HOLD since 0.5 (it was single notes,
                                  * which no button gives as well): never edited; the record keeps the Off form, so
                                  * 0.4.x reads it as before */
@@ -56,6 +69,7 @@ typedef struct {
     cf_form_t form;             /* the merged form (for SEL and the labels) */
     uint16_t buttons;           /* the effective chord buttons (held or locked) */
     uint8_t hold;               /* HOLD is on (its key lit) */
+    uint8_t sbass;              /* Split Bass: the single note under the split, for the bass alone (0: none) */
     uint32_t serial;            /* bumped whenever the chord changes */
 } cf_chord_out_t;
 
@@ -65,6 +79,8 @@ typedef struct {
     uint16_t gesture;           /* the buttons of the press under way (Lock) */
     uint16_t locked;            /* the latched set (Lock) */
     uint8_t toggle;             /* the press under way began on the only latched button: a release unlatches */
+    int8_t voicing;             /* (dendelion, SELECT under the P3 interface) inversions up or down; set it directly */
+    int8_t transpose;           /* .. semitones on everything the keys play; set it directly */
     uint8_t keep;               /* a button pressed or let go while roots are held changes the lights only (and the
                                  * latch in Lock): the chord keeps its buttons until a root goes down (CoralFlower's
                                  * RETRIG Off, every algorithm); set it directly */
@@ -98,6 +114,8 @@ int cf_key_role(int algo, int key, int *index);
 int cf_key_is_upper(int key);
 /* the root note key plays under cfg (whatever the buttons), -1 when it is a button */
 int cf_key_root_note(const cf_chord_cfg_t *cfg, int key);
+/* .. as it sounds here: the transposition on it */
+int cf_chord_root_note(const cf_chord_t *c, int key);
 /* the form a button holds (Off: type CF_T_NONE with add 0xFFFF) */
 const cf_form_t *cf_button_form(const cf_chord_cfg_t *cfg, int btn);
 int cf_is_off(const cf_chord_cfg_t *cfg, int btn);   /* .. the HOLD key's (the Off form) */

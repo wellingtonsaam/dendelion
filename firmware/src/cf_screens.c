@@ -73,6 +73,8 @@ static void draw_top_sound(uint32_t part, int xmax)
 #include "cf_views.c"                           /* (the heads, the pager, the central pictures) */
 #include "cf_seqv.c"                            /* (the SEQUENCER screens' pictures) */
 #include "cf_dmv.c"                             /* (the drum machine's, 0.6) */
+static int p3_page(void);
+static void draw_time(void);
 static void draw_title(const char *t, const char *note);
 /* ------------------------------------------------------------------- FX --- */
 /* the selected effect's own little picture, x0..x0+w along, its foot on yb, at most h tall */
@@ -369,12 +371,12 @@ static void draw_edit(void)
 
 static void draw_generic(void)
 {
-    static const char *const PG_GLO[GLO_NPAGE] = {"Display", "MIDI", "OTG & BLE", "Channels", "Play", "Reset"};
+    static const char *const PG_GLO[GLO_NPAGE] = {"Interface", "Display", "MIDI", "OTG & BLE", "Channels", "Play", "Reset"};
     fb_rect(0, Y_VIEW, FB_W, H_VIEW, FL_BG);
     switch (cu.scr) {
     case SCR_GLO: {
         static const char *const H[2] = {"SELECT", "page"};
-        static void (*const V[GLO_NPAGE])(int) = {view_display, view_midi, view_usb, view_midi, view_play, view_reset}; /* (MIDI and
+        static void (*const V[GLO_NPAGE])(int) = {view_face, view_display, view_midi, view_usb, view_midi, view_play, view_reset}; /* (MIDI and
                                                                                                * Channels: one picture) */
         uint32_t p = cu.page[SCR_GLO] % GLO_NPAGE;
         draw_head(PG_GLO[p]);
@@ -534,6 +536,8 @@ static void draw_popup(void)
     }
 }
 
+#include "cf_p3v.c"                             /* (the P3 interface's pictures: dendelion) */
+
 /* -------------------------------------------------------------- the frame --- */
 static int cf_intro_draw(uint32_t dt);
 /* the ring round the picture: what the time is doing here */
@@ -548,7 +552,7 @@ static void draw_time(void)
     } else if (cf_sn.sq_on && cf_sn.sq_rec != 0xFFu && cf_sn.sq_cin) {   /* the count-in, a beat a piece */
         draw_ring(cs.beats, 0, cs.beats * 256 - (int)cf_sn.sq_cin * 256 / 96, C_ACC(0));
     } else if (cf_sn.sq_on && cf_sn.sq_rec != 0xFFu) {   /* a take: its bars */
-        int n = sqk.on ? 8 : (int)sq_len(p);
+        int n = sqk.on ? (int)sqk.lim : (int)sq_len(p);
         draw_ring(n, 0, ((int)cf_sn.sq_n % n) * 256 + bt, C_RED);
     } else if (cf_sn.sq_on && !cf_sn.dm_on) {    /* a pattern or the song plays: the pattern's bars */
         int n = (int)sq_len(p);
@@ -580,10 +584,15 @@ static void cf_ui_draw(void)
         CFU_MARK(CFU_IDLE);
         return;
     }
+    if (!cu.upd_left && p3_page()) {
+        cf_present();
+        CFU_MARK(CFU_IDLE);
+        return;
+    }
     if (cu.scr == SCR_HOME) {
         /* the sound at the left; the layout's name with a padlock for the Lock ones, and the key, at the right. What
          * plays (a pattern, the song, a rhythm, a take) and the arpeggiator are chips on the line under them */
-        const char *an = cs.chord.algo >= CF_ALG_SIDE ? "Side" : "Top";
+        const char *an = cs.chord.algo == CF_ALG_ORCHID ? "Orchid" : cs.chord.algo >= CF_ALG_SIDE ? "Side" : "Top";
         int lk = cs.chord.algo == CF_ALG_TOP_LOCK || cs.chord.algo == CF_ALG_SIDE_LOCK, xr = 207;
         char k2[8];
         draw_topbar("", 0);

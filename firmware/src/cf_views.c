@@ -182,6 +182,29 @@ static void view_display(int x0)
     fb_text_c(&CF_FONT_UI, x0 + 108, y + sw + 12, CF_THEMES[cs.accent % CF_NTHEMES].name, FL_INK, 1);
 }
 
+/* ------------------------------------------------- GLOBAL > Interface --- */
+/* the two interfaces as two little screens, the one in use framed: CoralFlower's keyboard strip, P3's big chord */
+static void view_face(int x0)
+{
+    int i, k, on = p3_on();
+    for (i = 0; i < 2; i++) {
+        int x = x0 + 6 + i * 108, y = VIEW_Y - 4, sel = i == on;
+        fb_rbox(x, y, 96, 70, 2, cf_panel(1));
+        fb_rframe(x, y, 96, 70, sel ? C_ACC(1) : FL_BG3);
+        fb_text(&CF_FONT_UI, x + 8, y + 6, i ? "Dm" : "C", sel ? FL_INK : FL_INK3, 2);
+        if (i) {
+            fb_text(&CF_FONT_UI, x + 8 + fb_text_w(&CF_FONT_UI, "Dm", 2) + 2, y + 4, "7", sel ? C_ACC(0) : FL_INK3, 1);
+            fb_hline(x + 8, y + 42, 60, FL_INK3);
+        } else {
+            for (k = 0; k < 11; k++)
+                fb_rect(x + 8 + k * 7, y + 38, 6, 12, k < 4 && sel ? C_ACC(1) : FL_INK3);
+        }
+        for (k = 0; k < 4; k++)
+            fb_rect(x + 8 + k * 20, y + 56, 17, 8, sel ? C_KNOB(k) : FL_BG3);
+        fb_text_c(&CF_FONT_UI, x + 48, y + 74, i ? "P3 v2" : "Coral Flower", sel ? FL_INK : FL_INK3, 1);
+    }
+}
+
 /* ------------------------------------------------- GLOBAL > OTG / Bluetooth --- */
 static uint32_t cv_link_seen[3], cv_link_ms[3];
 /* Compact instruments with the same pixel primitives as the other GLO pages.

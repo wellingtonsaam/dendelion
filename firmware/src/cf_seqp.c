@@ -464,9 +464,9 @@ static void sqp_fire_now(const sq_pat_t *p, uint32_t tk, uint32_t u)
             sqp.dnote[j] = e->note[j];
         sqp.droot = e->root;
         sqp.dmask = e->mask;
-        sqp.dsingle = !e->btns;
+        sqp.dsingle = !e->btns && e->mask <= 1u;   /* (the Orchid keys: a key alone can be the key's chord) */
         sqp.dser++;
-        if (!sq_own(p, SQ_BASS) && e->nb && !((p->mute >> SQ_BASS) & 1u) && cfp_cfg.bass_on)   /* no bass steps:
+        if (!sq_own(p, SQ_BASS) && e->nb && !((p->mute >> SQ_BASS) & 1u) && (cfp_cfg.bass_on || !e->n))   /* no bass steps:
                                                   * the chord's own bass (BASS muted: none; it sounded for a tick).
                                                   * The BASS page's Off silences it too (0.6; the owner: "отключил и мне
                                                   * кажется, что он всё ещё звучит"); a Bass row's own notes play on */
@@ -620,7 +620,7 @@ static void sqp_rec_chord(sqr_ev_t *e)
     e->rkey = (uint8_t)(o->single && o->n > 1u ? 0xFFu : cfc.nroots ? cfc.root_key[cfc.nroots - 1u] : 0xFFu);
     /* (the root key the chord model built it on: the last one down; a take read the lowest held when the UI got
      * there, and a legato change wrote the chord before) */
-    e->n = (uint8_t)(o->n > 6u ? 6u : o->n);
+    e->n = (uint8_t)(cfp_mute(o) ? 0u : o->n > 6u ? 6u : o->n);   /* (the bass alone: its note below) */
     for (i = 0; i < e->n; i++)
         e->note[i] = o->note[o->n - e->n + i];
     e->root = o->root_pc;
@@ -654,7 +654,7 @@ static void sqp_rec_watch(void)
         sqp_rpush(&e);
         sqp.ropen = 0;
     }
-    if (!o->sounding || !o->n)
+    if (!o->sounding || (!o->n && !o->sbass))
         return;
     sqp.rback = sqp.cin ? 0u : back;
     sqp_rec_chord(&e);
@@ -689,7 +689,7 @@ static void sqp_pre_watch(void)
         sqp_pre.open = 0;
         sqp_pre.t1 = cf_now_ms;
     }
-    if (!o->sounding || !o->n)
+    if (!o->sounding || (!o->n && !o->sbass))
         return;
     sqp_rec_chord(&sqp_pre.e);
     sqp_pre.n = sqp_pre.open = 1;

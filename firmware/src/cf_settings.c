@@ -41,6 +41,10 @@ _Static_assert(sizeof(cf_set_t) == 188u, "settings: 0.4.1 takes a record of this
 _Static_assert(__builtin_offsetof(cf_set_t, notes_in) == 172u && __builtin_offsetof(cf_set_t, mark) == 174u &&
                __builtin_offsetof(cf_set_t, in_ch) == 175u,
                "settings: NOTES IN, the ARP's byte, 0.5's mark and IN CH sit where 0.4.x keeps the looper's four");
+_Static_assert(__builtin_offsetof(cf_chord_cfg_t, top) == 6u && __builtin_offsetof(cf_set_t, snd) == 160u &&
+               __builtin_offsetof(cf_set_t, transpose) == 159u && __builtin_offsetof(cf_set_t, snd_layer) == 182u &&
+               __builtin_offsetof(cf_set_t, p3) == 181u,
+               "settings: dendelion's three bytes sit in what was padding, every other field where it was");
 _Static_assert(OBJ_PROJECT0 + 3u == ST_LOG_OBJ, "settings: the object that keeps the log");
 
 static cf_rec_t cf_rec;
@@ -120,6 +124,12 @@ static void cfs_sanitize(cf_set_t *s)
             for (i = 0; i < CF_TOP_NBTN; i++)
                 s->chord.top[i] = d.chord.top[i];
     }
+    if (CF_SN_MODE(s->chord.single) >= CF_SN_N || CF_SN_SPLIT(s->chord.single) < 8u ||
+        CF_SN_SPLIT(s->chord.single) >= CF_NKEYS || (s->chord.single & 0x80u))
+        s->chord.single = 0;
+    if (s->transpose < -24 || s->transpose > 24) s->transpose = 0;
+    if (P3_OTHER(s->p3) >= CF_NALGS || (s->p3 & 0x0Cu))
+        s->p3 &= P3_FACE;
     if (s->glide_ms > 2000u) s->glide_ms = d.glide_ms;
     if (!s->vel || s->vel > 127u) s->vel = d.vel;
     if (s->bass_oct < -2 || s->bass_oct > 2) s->bass_oct = 0;

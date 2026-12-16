@@ -342,7 +342,7 @@ static void dmp_queue(uint32_t r, uint32_t kit, uint32_t swing)
 }
 /* REC under a rhythm playing (on HOME, the drum machine): the new pattern, its DRUMS this rhythm from the bar playing,
  * takes over at once where the bar is, its take into CHORDS (8 bars at most, as from HOME) */
-static void dmp_take_over(uint32_t pat)
+static void dmp_take_over(uint32_t pat, uint32_t v)   /* (v: the take's track, its bars at most in bits 4-7) */
 {
     uint32_t t = dmp.on ? dmp.t : 0u, acc = dmp.acc, bt = sqp_bar_ticks();
     int run = dmp.on;
@@ -350,13 +350,13 @@ static void dmp_take_over(uint32_t pat)
     dmp.next = 0xFF;
     dmp.rin = 0;
     if (!run) {                                  /* (stopped meanwhile: a count-in, as from silence) */
-        sqp_rec_start(pat, SQ_CHORDS);
-        sqp.rlim = SQ_BARS;
+        sqp_rec_start(pat, v & 15u);
+        sqp.rlim = (uint8_t)(v >> 4 & 15u);
         return;
     }
     sqp_setup(pat, 0);                           /* (the beat goes on where it is) */
-    sqp_rec_set(SQ_CHORDS);
-    sqp.rlim = SQ_BARS;
+    sqp_rec_set(v & 15u);
+    sqp.rlim = (uint8_t)(v >> 4 & 15u);
     sqp.t = t < bt ? t : 0u;
     sqp.acc = acc;
     while (sqp.nu < SQ_U && sqp.nu * bt / SQ_U < sqp.t)   /* (what lay before is not struck now) */

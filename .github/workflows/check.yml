@@ -147,6 +147,9 @@ jobs:
           build/host/cf_backup_test
           cc -std=gnu11 -O1 -w -Itools/emu/web/compat -Ibuild/gen -Ifirmware/src -DEMU_WEB \
              -o build/host/cf_ui_gestures_test tests/cf_ui_gestures_test.c
+          cc -std=gnu11 -O1 -g -w -fsanitize=address,undefined -DEMU_WEB -Itools/emu/web/compat -Ibuild/gen -Ifirmware/src \
+             tests/cf_p3_test.c -o build/host/cf_p3_test -lm
+          build/host/cf_p3_test
           for scenario in copy-other copy-same copy-empty copy-cancel-play copy-cancel-rec sel-bars sel-position sel-drum ten-patterns migration migration-mutes migration-muted; do
             build/host/cf_ui_gestures_test "$scenario"
           done
