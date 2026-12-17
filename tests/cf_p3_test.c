@@ -38,6 +38,25 @@ static void coral_pages(void)                    /* every button under CoralFlow
     }
 }
 
+/* ARP under CoralFlower's interface: a tap its screen, a hold on / off wherever it is done */
+static void coral_arp_hold(void)
+{
+    CHECK(cu.scr == SCR_HOME && !cu.arp_on, "HOME, the arpeggiator off");
+    press(EMU_B_ARP, 700); CHECK(cu.arp_on && cfp_cfg.arp_on && cu.scr == SCR_HOME, "ARP held: on, HOME stays");
+    press(EMU_B_ARP, 2000); CHECK(!cu.arp_on && !cfp_cfg.arp_on && cu.scr == SCR_HOME, "held again, long: off, once");
+    tap(EMU_B_ARP); CHECK(cu.scr == SCR_ARP && !cu.arp_on, "a tap: its screen, nothing switched");
+    press(EMU_B_ARP, 700); CHECK(cu.arp_on && cu.scr == SCR_ARP, "held on its screen: on, the screen stays");
+    turn(EMU_E_K1, -1); CHECK(!cu.arp_on, "KNOB 1 still switches it");
+    tap(EMU_B_ARP); CHECK(cu.scr == SCR_HOME, "a tap there: HOME");
+    tap(EMU_B_FX); press(EMU_B_ARP, 700); CHECK(cu.arp_on && cu.scr == SCR_FX, "held on another screen: on there");
+    press(EMU_B_ARP, 700); CHECK(!cu.arp_on, "and off");
+    tap(EMU_B_HOME);
+    buttons |= 1u << EMU_B_ARP; web_buttons(buttons); web_step(60);
+    tap(EMU_B_FX); web_step(700); CHECK(cu.scr == SCR_FX && !cu.arp_on, "another screen opened meanwhile: called off");
+    buttons = 0; web_buttons(0); web_step(60); CHECK(cu.scr == SCR_FX, "and its release opens nothing");
+    tap(EMU_B_HOME);
+}
+
 /* the GLIDE stays over PRESETS, under either interface, and over a power-off */
 static void glide_stays(const char *who)
 {
@@ -136,6 +155,7 @@ int main(void)
     web_boot(); web_step(1900);
     CHECK(!p3_on() && cs.chord.algo == CF_ALG_TOP_LOCK, "a new unit: CoralFlower, its own keys");
     coral_pages();
+    coral_arp_hold();
     glide_stays("CoralFlower: HOME");
     envelope_stays();
 

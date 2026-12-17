@@ -924,6 +924,7 @@ static void ui_ctx_from_track(uint32_t trk)
     }
 }
 
+static uint32_t ui_arp_down;                     /* dendelion: when ARP went down (0: up, or its hold is done) */
 static void ui_open(uint32_t scr)
 {
     cf_bt_hold = 0;
@@ -949,6 +950,7 @@ static void ui_open(uint32_t scr)
         squ.oct_down = squ.sel_down = 0;
         squ.ocpy = squ.cpy = 0;
         cu.rec_hold = 0;
+        ui_arp_down = 0;
     }
 }
 
@@ -1142,7 +1144,7 @@ static void ui_button(uint32_t b)
     case B_EDIT: ui_open(SCR_EDIT); break;
     case B_GLO: ui_open(SCR_GLO); break;
     case B_FX: ui_open(SCR_FX); break;
-    case B_ARP: ui_open(SCR_ARP); break;         /* (its ON/OFF is K1 there, as an effect's: the owner's) */
+    case B_ARP: ui_arp_down = cu.now ? cu.now : 1u; break;   /* (a tap its screen, held on / off: ui_arp_poll) */
     case B_SEQ:                                  /* METRONOME, again the SEQUENCER (or the drum machine: the METRONOME's
                                                   * carousel), again HOME */
         if (cu.scr == SCR_SEQ)
@@ -1355,6 +1357,27 @@ static void cf_rec_poll(void)
             }
             cu.rec_hold = 0;
         }
+    }
+}
+
+/* dendelion, every frame: ARP. A tap (on its release) opens its screen, held half a second it turns the arpeggiator on
+ * or off and the screen stays as it is (as the P3 interface's: cf_p3.c); K1 on its screen still does too */
+static void ui_arp_poll(void)
+{
+    int held;
+    if (!ui_arp_down)
+        return;
+    held = (fm1_in.buttons >> panel.btn[B_ARP]) & 1u;
+    if (p3_on()) {
+        ui_arp_down = 0;
+    } else if (!held) {
+        ui_arp_down = 0;
+        ui_open(SCR_ARP);
+    } else if (cu.now - ui_arp_down >= P3_HOLD_MS) {
+        ui_arp_down = 0;
+        cu.arp_on ^= 1u;
+        cf_send_config();
+        ui_say(cu.arp_on ? "ARP on: " : "ARP off: ", CF_ARP_NAME[cs.arp.mode % CF_ARP_NMODES]);
     }
 }
 
@@ -1655,6 +1678,7 @@ static void cf_ui_input(void)
     cf_ui_pump();
     CFU_MARK(CFU_SEQUENCE);
     cf_save_poll();
+    ui_arp_poll();
     cf_reset_poll();
     cf_bt_poll();
     cf_rec_poll();
